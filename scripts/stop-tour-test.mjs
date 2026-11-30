@@ -146,7 +146,29 @@ try {
 	await page.evaluate(() => { window.location.hash = "#Shell-home"; });
 	await page.waitForTimeout(1500);
 
-	// 6. The editor steps aside during Preview and comes back when the tour is stopped
+	// 6. A Launchpad that throws when the Guided Tour button is shown again must not keep the tour
+	//    on the screen (real FLP: "Cannot read properties of undefined (reading 'managedObjects')")
+	await page.evaluate(() => { window.location.hash = "#SalesOrder-manage"; });
+	await page.waitForSelector("[id$='--ordersTable']", { timeout: 30000 });
+	await page.evaluate(() => {
+		const oComp = sap.ui.core.Component.registry.filter((c) => c.getMetadata().getName() === "fiori.shepherd.guide.Component")[0];
+		window.__guideComp = oComp;
+		window.__realShow = oComp._fnShowButton;
+		oComp._fnShowButton = function () { throw new TypeError("Cannot read properties of undefined (reading 'managedObjects')"); };
+		oComp._bButtonShown = false; // forces a show call when the tour ends
+	});
+	await start("stop-ui5");
+	await waitForStep("Intro");
+	await page.keyboard.press("Escape");
+	await expectClean("Esc while the shell throws on showing the button");
+	await start("stop-ui5");
+	check(await waitForStep("Intro"), "A new guide starts after that");
+	await page.click(".shepherd-element:visible .shepherd-cancel-icon");
+	await expectClean("Close button while the shell throws");
+	await page.evaluate(() => { window.__guideComp._fnShowButton = window.__realShow; window.__guideComp._bButtonShown = false; });
+	errors.splice(0); // the simulated shell error itself
+
+	// 7. The editor steps aside during Preview and comes back when the tour is stopped
 	await page.evaluate(() => { window.location.hash = "#SalesOrder-manage"; });
 	await page.waitForSelector("[id$='--ordersTable']", { timeout: 30000 });
 	await toggleEditor(page);
