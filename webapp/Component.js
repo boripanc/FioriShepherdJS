@@ -38,6 +38,25 @@ sap.ui.define([
 		return oSaved;
 	}
 
+	/**
+	 * Calls a shell API method without letting a Launchpad error break the guide (some shell
+	 * versions throw from header item visibility calls while they switch state).
+	 */
+	function safeCall(oObject, sMethod, aArgs) {
+		try {
+			if (oObject && typeof oObject[sMethod] === "function") {
+				var vResult = oObject[sMethod].apply(oObject, aArgs || []);
+				if (vResult && typeof vResult.catch === "function") {
+					vResult.catch(function (oError) {
+						Log.warning("Launchpad call " + sMethod + " failed", oError, LOG_COMPONENT);
+					});
+				}
+			}
+		} catch (oError) {
+			Log.warning("Launchpad call " + sMethod + " failed", oError, LOG_COMPONENT);
+		}
+	}
+
 	function getContainer() {
 		return sap.ui.require("sap/ushell/Container") || (window.sap && sap.ushell && sap.ushell.Container);
 	}
@@ -168,12 +187,12 @@ sap.ui.define([
 				return oExtension.createHeaderItem(oProps, { position: "end" }).then(function (oItem) {
 					return {
 						show: function () {
-							oItem.showOnHome();
-							oItem.showForAllApps();
+							safeCall(oItem, "showOnHome");
+							safeCall(oItem, "showForAllApps");
 						},
 						hide: function () {
-							oItem.hideOnHome();
-							oItem.hideForAllApps();
+							safeCall(oItem, "hideOnHome");
+							safeCall(oItem, "hideForAllApps");
 						}
 					};
 				});
@@ -183,10 +202,10 @@ sap.ui.define([
 					oRenderer.addHeaderEndItem("sap.ushell.ui.shell.ShellHeadItem", oProps, true, false);
 					return {
 						show: function () {
-							oRenderer.showHeaderEndItem([oProps.id], false);
+							safeCall(oRenderer, "showHeaderEndItem", [[oProps.id], false]);
 						},
 						hide: function () {
-							oRenderer.hideHeaderEndItem([oProps.id], false);
+							safeCall(oRenderer, "hideHeaderEndItem", [[oProps.id], false]);
 						}
 					};
 				});
@@ -209,12 +228,22 @@ sap.ui.define([
 			});
 		},
 
+		/**
+		 * Shows or hides the Guided Tour button. Only calls the shell when the visibility changes:
+		 * some Launchpads throw when an item that is already visible is shown again (e.g. right
+		 * after a guide ends, while the shell is switching state).
+		 */
 		_updateButtonVisibility: function () {
 			if (!this._fnShowButton) {
 				return;
 			}
-			if (this._aCurrentTours.length > 0 || this._getPausedTour() || this._otherTours().length > 0
-				|| this._bEditorEnabled || !this._oConfig.hideButtonWithoutTours) {
+			var bShow = this._aCurrentTours.length > 0 || !!this._getPausedTour() || this._otherTours().length > 0
+				|| this._bEditorEnabled || !this._oConfig.hideButtonWithoutTours;
+			if (bShow === this._bButtonShown) {
+				return;
+			}
+			this._bButtonShown = bShow;
+			if (bShow) {
 				this._fnShowButton();
 			} else {
 				this._fnHideButton();
@@ -739,7 +768,8 @@ sap.ui.define([
 					if (!bPreview) {
 						SeenStore.markSeen(oDef);
 					}
-					that._updateButtonVisibility();
+					// not while Shepherd is still ending the tour
+					setTimeout(that._updateButtonVisibility.bind(that), 0);
 				}
 			});
 		},

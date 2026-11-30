@@ -218,7 +218,13 @@ sap.ui.define([
 					}
 					oRun.pausing = true;
 					if (mOptions.onPause) {
-						mOptions.onPause(i, aApps[i], !!bNavigate);
+						try {
+							mOptions.onPause(i, aApps[i], !!bNavigate);
+						} catch (oError) {
+							setTimeout(function () {
+								throw oError;
+							}, 0);
+						}
 					}
 					var fnEnd = function () {
 						if (oTour.isActive()) {
@@ -258,7 +264,14 @@ sap.ui.define([
 				if (!bFinished && !oRun.pausing) {
 					bFinished = true;
 					if (mOptions.onFinish) {
-						mOptions.onFinish();
+						// an error here must not stop Shepherd from removing the overlay and popup
+						try {
+							mOptions.onFinish();
+						} catch (oError) {
+							setTimeout(function () {
+								throw oError;
+							}, 0);
+						}
 					}
 				}
 			};
