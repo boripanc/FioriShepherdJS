@@ -157,6 +157,9 @@ body.fioriGuidePicking * {
 	left: 0.75rem;
 }
 
+.fioriGuideEditorContinues {
+	color: var(--sapContent_LabelColor, #556b82);
+	font-size: var(--sapFontSmallSize, 0.75rem);
 /* the editor steps aside while a guide is on the screen (e.g. Preview) and comes back when it ends */
 body.fioriGuideTourRunning .fioriGuideEditor {
 	display: none !important;
