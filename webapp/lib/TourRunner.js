@@ -36,6 +36,12 @@
  *
  * Tour fields: steps (required), modal (default true: dims the rest of the screen),
  *   followUser (false turns "follow the user" off for all steps of the tour).
+ *
+ * Esc (anywhere: in the popup, in the app, in SAP GUI for HTML) and the popup's close button
+ * stop the tour. When the tour ends (done, stopped, or paused for another app) everything it
+ * set up is removed: listeners, timers, the dimmed overlay, the popup and the frame proxies.
+ * While a tour is on the screen, <body> has the class "fioriGuideTourRunning" (the guide
+ * editor hides itself then).
  */
 sap.ui.define([
 	"./ShepherdLoader",
@@ -45,9 +51,12 @@ sap.ui.define([
 	"./InputCheck",
 	"./AppMatch",
 	"./StepAction",
-	"./FollowUser"
-], function (ShepherdLoader, TargetResolver, Text, FrameProxy, InputCheck, AppMatch, StepAction, FollowUser) {
+	"./FollowUser",
+	"./EscapeKey"
+], function (ShepherdLoader, TargetResolver, Text, FrameProxy, InputCheck, AppMatch, StepAction, FollowUser, EscapeKey) {
 	"use strict";
+
+	var RUNNING_CLASS = "fioriGuideTourRunning"; // on <body> while a tour is on the screen
 
 	var ACTION_DELAY_MS = 1500; // how long a step is shown before the tour fills / clicks for the user
 	var RESUME_WAIT_MS = 10000; // a freshly opened app may need a while to render its controls
@@ -92,6 +101,22 @@ sap.ui.define([
 		}
 		return -1;
 	};
+
+	/** Removes whatever a tour may have left on the page (overlay, popups, frame proxies). */
+	function removeLeftovers(Shepherd) {
+		if (Shepherd && Shepherd.activeTour) {
+			return; // another tour is running
+		}
+		document.querySelectorAll(".shepherd-modal-overlay-container, .shepherd-element, .fioriGuideFrameProxy")
+			.forEach(function (oEl) {
+				oEl.parentNode.removeChild(oEl);
+			});
+		document.querySelectorAll(".shepherd-target, .shepherd-enabled, .shepherd-target-click-disabled")
+			.forEach(function (oEl) {
+				oEl.classList.remove("shepherd-target", "shepherd-enabled", "shepherd-target-click-disabled");
+			});
+		document.body.classList.remove(RUNNING_CLASS);
+	}
 
 	TourRunner.prototype.isActive = function () {
 		return !!(this._oTour && this._oTour.isActive() && !(this._oRun && this._oRun.pausing));
@@ -212,6 +237,22 @@ sap.ui.define([
 				oTour.addStep(that._buildStep(oTour, oStep, i, aSteps.length, oRun));
 			});
 
+			// Esc stops the tour wherever the focus is: Shepherd itself only sees Esc pressed inside
+			// its popup, but the user is usually working in the app (or in SAP GUI) next to it.
+			var fnStopEsc = EscapeKey.watch(function () {
+				if (oTour.isActive() && !oRun.pausing) {
+					oTour.cancel();
+					return true;
+				}
+				return false;
+			});
+			oTour.on("inactive", function () {
+				fnStopEsc();
+				// Shepherd does not hide the current step when the tour ends, so its "hide" clean-up
+				// (listeners, timers, proxies) runs from "destroy"; this catches anything left over
+				removeLeftovers(Shepherd);
+			});
+
 			var bFinished = false;
 			var fnFinish = function () {
 				if (!bFinished && !oRun.pausing) {
@@ -226,6 +267,7 @@ sap.ui.define([
 
 			that._oTour = oTour;
 			that._oRun = oRun;
+			document.body.classList.add(RUNNING_CLASS);
 			oTour.start();
 			return oTour;
 		}, function (oError) {
@@ -278,6 +320,21 @@ sap.ui.define([
 		var oFound = null; // the real element (may be inside an iframe)
 		var oProxy = null; // stand-in in the Launchpad page for elements inside an iframe
 		var aCleanup = [];
+
+		/** Removes the listeners, timers and proxy of this step. */
+		function cleanUp() {
+			aCleanup.splice(0).forEach(function (fn) {
+				try {
+					fn();
+				} catch (e) {
+					// the element's page is gone
+				}
+			});
+			if (oProxy) {
+				oProxy.destroy();
+				oProxy = null;
+			}
+		}
 
 		function goOn(bFromButton) {
 			if (oTour.isActive() && oTour.getCurrentStep() && oTour.getCurrentStep().id === sStepId) {
@@ -523,15 +580,9 @@ sap.ui.define([
 						setTimeout(goOn, 0); // nothing to click on: do not leave the user without a button
 					}
 				},
-				hide: function () {
-					aCleanup.splice(0).forEach(function (fn) {
-						fn();
-					});
-					if (oProxy) {
-						oProxy.destroy();
-						oProxy = null;
-					}
-				}
+				hide: cleanUp,
+				// the tour ended (Esc, close button, done): Shepherd destroys the steps without hiding them
+				destroy: cleanUp
 			}
 		};
 

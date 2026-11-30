@@ -156,3 +156,8 @@ body.fioriGuidePicking * {
 	right: auto;
 	left: 0.75rem;
 }
+
+/* the editor steps aside while a guide is on the screen (e.g. Preview) and comes back when it ends */
+body.fioriGuideTourRunning .fioriGuideEditor {
+	display: none !important;
+}
