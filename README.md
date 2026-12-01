@@ -543,6 +543,7 @@ A steps file:
 | `pressEnter` | With `fillValue`: also press Enter in the field, then go on by itself. |
 | `autoClick` | `true`: the guide clicks the target for the user, then goes on by itself. |
 | `actionDelay` | Milliseconds the step is shown before the guide fills / clicks (default 1500). |
+| `autoNext` | Seconds: the step goes on to the next step by itself after this long (the last step ends the guide). The Next button and the usual ways on still work meanwhile; the popup shows a countdown. Ignored on steps where the guide clicks / presses Enter itself. |
 | `tcode` | `"VA01"`: transaction code step in SAP GUI for HTML (command field, ignores `/n` `/o`, continues on Enter). |
 | `followUser` | `false`: only the Next button moves on. Default: a Next step also goes on when the user does it in the app, see [Following the user](#following-the-user). |
 | `canClickTarget` | `false` blocks clicks on the highlighted element. |
