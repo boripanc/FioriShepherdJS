@@ -292,6 +292,15 @@ npm test
    without `intent`/`appId` is added to the app you are in. With the tour database configured, the tours are published
    right away (tick off the option to keep them as drafts); a tour with an existing id replaces it.
 
+9. **Templates**: record a guide once and reuse it for other data. Tick **Template** on a guide: users never see it.
+   Where a value changes from guide to guide (sales org, customer, material, ...), write a key in double braces, e.g.
+   `{{customer}}`, in a step value, step title or text, the guide title or the start page. **Make key** next to a step
+   value does that for you and keeps the old value as the key's example value. For each key you can give a label and an
+   example value (Preview runs the template with the example values). Save or publish the template like any guide.
+   **From template** (next to the tour list) asks for the template, an optional new title and a value for every key,
+   then opens the new guide in the editor with the values filled in; check it, then **Save draft** or **Publish**.
+   The new guide gets its own id, so the template and earlier guides made from it stay as they are.
+
 Who gets the editor: by default every user. Set `editorUsers` to a comma-separated list of SAP user IDs (case does not
 matter) to show it only to them. `enableEditor` can turn it off (`false`) or bring back the old URL switch (`"url"`:
 only with `?fiori-guide-editor=true` before the `#`).
@@ -586,6 +595,11 @@ A steps file:
 | `classes` | Extra CSS classes for the popup. |
 | `app` | The app this step (and the ones after it) is shown in, for [tours across apps](#tours-across-apps). |
 
+Template tours (see [Tour editor](#tour-editor-no-json-needed), step 9) carry `"template": true` and
+`"templateFields": [{ "key": "customer", "label": "Customer", "default": "Acme" }]`; `{{key}}` anywhere in their texts
+and values is replaced when a guide is made from them, and that guide records `"fromTemplate": "<template id>"`.
+Templates are never started or listed for users.
+
 ### Targets
 
 | Form | Finds |
@@ -642,6 +656,7 @@ webapp/
   lib/SeenStore.js          remembers finished tours (localStorage)
   lib/ShepherdLoader.js     lazy-loads ShepherdJS and its CSS
   lib/DraftStore.js         editor drafts in localStorage
+  lib/TourTemplate.js       tour templates: {{key}} placeholders, filling them in for a new guide
   lib/editor/               tour editor (loaded on demand): TourEditor, ElementPicker, SelectorBuilder
   lib/thirdparty/           bundled ShepherdJS (generated, see below)
   css/guide.css             Fiori theme for the popups
@@ -657,6 +672,7 @@ scripts/journey-test.mjs    Playwright test of a tour across apps, reload and pa
 scripts/editor-journey-test.mjs  Playwright test of recording a tour across apps in the editor
 scripts/gui-strict-test.mjs Playwright test of a T-code step against a stricter SAP GUI mock
 scripts/sales-order-test.mjs Playwright test that plays the VA01 sales order tour on the SAP GUI mock
+scripts/template-test.mjs   Playwright test of tour templates (Make key, From template, hidden from users)
 ```
 
 ## ShepherdJS version and license

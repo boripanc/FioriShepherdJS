@@ -22,8 +22,9 @@ sap.ui.define([
 	"./lib/TourStore",
 	"./lib/TourSession",
 	"./lib/AppMatch",
-	"./lib/StartPage"
-], function (Component, Log, TourRegistry, TourRunner, AppContext, SeenStore, Text, DraftStore, TourStore, TourSession, AppMatch, StartPage) {
+	"./lib/StartPage",
+	"./lib/TourTemplate"
+], function (Component, Log, TourRegistry, TourRunner, AppContext, SeenStore, Text, DraftStore, TourStore, TourSession, AppMatch, StartPage, TourTemplate) {
 	"use strict";
 
 	var LOG_COMPONENT = "fiori.shepherd.guide";
@@ -435,9 +436,14 @@ sap.ui.define([
 				if (iSeq !== that._iContextSeq) {
 					return; // the user navigated on in the meantime
 				}
+				// templates are for authors only: never offered or started for users
+				var fnNoTemplate = function (oTour) {
+					return !TourTemplate.isTemplate(oTour);
+				};
+				aTours = aTours.filter(fnNoTemplate);
 				that._oContext = oContext;
 				that._aCurrentTours = aTours;
-				that._aAllTours = aResults[1];
+				that._aAllTours = aResults[1].filter(fnNoTemplate);
 				that._oHeaderItemReady.then(that._updateButtonVisibility.bind(that));
 				// a tour the user is in the middle of goes first; never auto-start another one then
 				if (!that._maybeResume(oContext) && !that._getPausedTour()) {
@@ -593,6 +599,12 @@ sap.ui.define([
 				},
 				getToursForContext: function () {
 					return that._oRegistry.findTours(this.getContext());
+				},
+				/** Every tour template (catalog file, database, drafts), whatever app it is for. */
+				getTemplates: function () {
+					return that._oRegistry.loadAll().then(function (aTours) {
+						return aTours.filter(TourTemplate.isTemplate);
+					});
 				},
 				loadTourById: function (sId) {
 					return that._oRegistry.getById(sId).then(function (oEntry) {
