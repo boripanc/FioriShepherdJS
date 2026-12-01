@@ -21,6 +21,9 @@
  *   actionDelay    ms the step is shown before the tour fills / clicks, so the user can follow
  *                  (default 1500)
  *   showNext       keep the Next button although advanceOn is set
+ *   autoNext       seconds: the tour goes on to the next step by itself after this long (the last
+ *                  step: the tour ends). The Next button and the other ways on still work in
+ *                  the meantime. Not used on steps where the guide clicks / presses Enter itself.
  *   followUser     false: on a Next step, only the Next button moves on. By default (true) a Next
  *                  step also moves on when the user does it directly in the app: clicks the
  *                  highlighted element, enters a value in the highlighted field (Enter / Tab /
@@ -325,6 +328,8 @@ sap.ui.define([
 		// a Next step also moves on when the user does it in the app (see FollowUser)
 		var bFollow = oRun.followUser && oStep.followUser !== false && !sAdvanceEvent && !bAuto && !bFill
 			&& oStep.canClickTarget !== false;
+		// the step moves on by itself after this long (ms); 0 = it waits for the user
+		var iAutoNextMs = !bAuto && Number(oStep.autoNext) > 0 ? Math.round(Number(oStep.autoNext) * 1000) : 0;
 		var vNextTarget = null;
 		if (bFollow && !bLast && sameApp(oRun.apps[iIndex], oRun.apps[iIndex + 1])) {
 			vNextTarget = normalizeStep(oRun.steps[iIndex + 1]).target || null;
@@ -509,6 +514,36 @@ sap.ui.define([
 			}, 350);
 		}
 
+		/** Moves on by itself after oStep.autoNext seconds and shows a countdown in the popup. */
+		function setupAutoNext(oStepEl) {
+			var iLeft = Math.ceil(iAutoNextMs / 1000);
+			var oBox = document.createElement("div");
+			oBox.className = "fioriGuideAutoNext";
+			oBox.setAttribute("aria-live", "off");
+			function render() {
+				oBox.textContent = oBundle.getText(bLast ? "autoNextEnd" : "autoNextIn", [iLeft]);
+			}
+			render();
+			var oText = oStepEl && (oStepEl.querySelector(".shepherd-text") || oStepEl.querySelector(".shepherd-content"));
+			if (oText) {
+				oText.appendChild(oBox);
+			}
+			var iTick = setInterval(function () {
+				iLeft = Math.max(iLeft - 1, 0);
+				render();
+			}, 1000);
+			var iTimer = setTimeout(function () {
+				iTimer = 0;
+				goOn();
+			}, iAutoNextMs);
+			aCleanup.push(function () {
+				clearInterval(iTick);
+				if (iTimer) {
+					clearTimeout(iTimer);
+				}
+			});
+		}
+
 		/** Fills the field and / or clicks the target for the user, after a short pause. */
 		function setupAction(oStepEl) {
 			var oBox = document.createElement("div");
@@ -586,6 +621,9 @@ sap.ui.define([
 							nextTarget: vNextTarget,
 							onDone: goOn
 						}));
+					}
+					if (iAutoNextMs) {
+						setupAutoNext(oStepEl);
 					}
 					if ((bFill || bAuto) && oFound) {
 						setupAction(oStepEl);
