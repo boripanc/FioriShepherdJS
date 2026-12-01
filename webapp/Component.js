@@ -637,6 +637,16 @@ sap.ui.define([
 						});
 					});
 				},
+				/** Ids of every tour the plugin knows (catalog file, database, drafts), for the Import dialog. */
+				getAllTourIds: function () {
+					return that._oRegistry.loadIndex().then(function (aTours) {
+						return aTours.map(function (oTour) {
+							return oTour.id;
+						}).concat(DraftStore.list().map(function (oDraft) {
+							return oDraft.id;
+						}));
+					});
+				},
 				getPublishKey: function () {
 					return TourStore.getKey();
 				},

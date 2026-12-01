@@ -286,6 +286,11 @@ npm test
 7. **Export** produces the complete `index.json` (existing tours plus your drafts). Hand it to your Fiori administrator,
    who replaces `tours/index.json` (or the file at `toursUrl`) and deploys. Saving a changed existing tour bumps its
    `version`, so users see the updated tour once.
+8. **Import** (in the footer, or its `...` menu) reads tours back: choose an exported `index.json`, single tour files
+   (like `sales-order-gui.json`), or both together, or paste JSON. Catalog entries with a `url` take their steps from
+   the file of that name if you chose it too. A tour file without `id`/`title` is named after the file, and a tour
+   without `intent`/`appId` is added to the app you are in. With the tour database configured, the tours are published
+   right away (tick off the option to keep them as drafts); a tour with an existing id replaces it.
 
 Who gets the editor: by default every user. Set `editorUsers` to a comma-separated list of SAP user IDs (case does not
 matter) to show it only to them. `enableEditor` can turn it off (`false`) or bring back the old URL switch (`"url"`:

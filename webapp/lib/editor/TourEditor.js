@@ -6,7 +6,8 @@
  * find that control again (see SelectorBuilder), so nobody has to deal with ids or JSON.
  * Tours are saved as drafts in the browser (visible only to the author). From there they are
  * published to the tour database (n8n, config toursApiUrl), so every user gets them at once,
- * or exported as index.json for deployment.
+ * or exported as index.json for deployment. Import reads such JSON back (an exported
+ * index.json or single tour files) and saves the tours as drafts or in the tour database.
  *
  * A tour can go across apps: the author keeps the editor open, opens the next app and adds
  * more steps there. Those steps remember their app ("app" in the tour JSON).
@@ -45,10 +46,11 @@ sap.ui.define([
 	"../DraftStore",
 	"../AppMatch",
 	"../StartPage",
-	"sap/m/FlexItemData"
+	"sap/m/FlexItemData",
+	"./TourImport"
 ], function (JSONModel, Page, Bar, Title, Button, Label, Input, TextArea, CheckBox, Select, List, CustomListItem,
 	HBox, VBox, MText, ObjectStatus, Toolbar, ToolbarSpacer, OverflowToolbar, MessageToast, MessageBox, MessageStrip, Dialog, Item, Icon,
-	includeStylesheet, Text, TargetResolver, ElementPicker, SelectorBuilder, DraftStore, AppMatch, StartPage, FlexItemData) {
+	includeStylesheet, Text, TargetResolver, ElementPicker, SelectorBuilder, DraftStore, AppMatch, StartPage, FlexItemData, TourImport) {
 	"use strict";
 
 	var NEW_TOUR_KEY = "__new";
@@ -614,6 +616,7 @@ sap.ui.define([
 					new Button("fioriGuideEditorPublish", { text: this.t("editor.publish"), icon: "sap-icon://upload-to-cloud", type: "Emphasized",
 						visible: "{/dbEnabled}", press: this._publish.bind(this) }),
 					new Button("fioriGuideEditorExport", { text: this.t("editor.export"), icon: "sap-icon://download", press: this._openExport.bind(this) }),
+					new Button("fioriGuideEditorImport", { text: this.t("editor.import"), icon: "sap-icon://upload", press: this._openImport.bind(this) }),
 					new Button({ text: this.t("editor.discardDraft"), icon: "sap-icon://undo", type: "Transparent",
 						visible: { path: "/tour/id", formatter: function (sId) {
 							return !!sId && !!DraftStore.get(sId);
@@ -1159,6 +1162,203 @@ sap.ui.define([
 			});
 			oDialog.addStyleClass("sapUiSizeCompact");
 			oDialog.open();
+		});
+	};
+
+	/**
+	 * Import: the author chooses tour JSON files (an exported index.json and/or single tour
+	 * files) or pastes JSON. The tours found are saved as drafts, or published to the tour
+	 * database when it is configured.
+	 */
+	TourEditor.prototype._openImport = function () {
+		var that = this;
+		var pReady = this._oModel.getProperty("/dirty") && this._oModel.getProperty("/tour") ? this._save() : Promise.resolve(true);
+		return pReady.then(function (oSaved) {
+			if (!oSaved) {
+				return; // the current tour could not be saved (toast shown); keep the author's work
+			}
+			return that._oPlugin.getAllTourIds().catch(function () {
+				return [];
+			}).then(function (aIds) {
+				that._showImportDialog(aIds);
+			});
+		});
+	};
+
+	TourEditor.prototype._showImportDialog = function (aExistingIds) {
+		var that = this;
+		var bDb = !!this._oModel.getProperty("/dbEnabled");
+		var mExisting = {};
+		(aExistingIds || []).forEach(function (sId) {
+			mExisting[sId] = true;
+		});
+		var oDialogModel = new JSONModel({ tours: [], problems: "", files: "", pasted: "", dbEnabled: bDb, publish: bDb });
+		var aFileSources = [];
+		var aParsed = [];
+
+		function reparse() {
+			var aSources = aFileSources.concat([{ name: "", text: oDialogModel.getProperty("/pasted") }]);
+			var oResult = TourImport.parse(aSources, that._oModel.getProperty("/context"), that.t.bind(that));
+			aParsed = oResult.tours;
+			oDialogModel.setProperty("/tours", aParsed.map(function (oTour) {
+				return {
+					id: oTour.id,
+					title: Text.resolve(oTour.title) || oTour.id,
+					info: that.t("editor.importTourInfo", [oTour.id, oTour.steps.length, AppMatch.labelOf({ intent: oTour.intent, appId: oTour.appId })]),
+					replaces: !!mExisting[oTour.id]
+				};
+			}));
+			oDialogModel.setProperty("/problems", oResult.problems.join("\n"));
+		}
+
+		var oFileInput = document.createElement("input");
+		oFileInput.type = "file";
+		oFileInput.id = "fioriGuideEditorImportFile";
+		oFileInput.accept = ".json,application/json";
+		oFileInput.multiple = true;
+		oFileInput.style.display = "none";
+		oFileInput.addEventListener("change", function () {
+			var aFiles = Array.prototype.slice.call(oFileInput.files || []);
+			Promise.all(aFiles.map(function (oFile) {
+				return oFile.text().then(function (sText) {
+					return { name: oFile.name, text: sText };
+				});
+			})).then(function (aSources) {
+				aFileSources = aSources;
+				oDialogModel.setProperty("/files", aSources.map(function (o) {
+					return o.name;
+				}).join(", "));
+				reparse();
+			});
+		});
+		document.body.appendChild(oFileInput);
+
+		var oList = new List({
+			noDataText: this.t("editor.importNothing"),
+			items: {
+				path: "/tours",
+				template: new CustomListItem({
+					content: new VBox({
+						items: [
+							new MText({ text: "{title}" }).addStyleClass("fioriGuideEditorImportTitle"),
+							new MText({ text: "{info}" }),
+							new ObjectStatus({ text: this.t("editor.importReplaces"), state: "Warning", visible: "{replaces}" })
+						]
+					}).addStyleClass("sapUiTinyMargin")
+				})
+			}
+		});
+		var oImportButton = new Button("fioriGuideEditorImportOk", {
+			text: this.t("editor.importDo"),
+			type: "Emphasized",
+			enabled: { path: "/tours", formatter: function (a) {
+				return !!(a && a.length);
+			} },
+			press: function () {
+				var aTours = aParsed.slice();
+				var bPublish = !!oDialogModel.getProperty("/publish");
+				oDialog.close();
+				that._importTours(aTours, bPublish);
+			}
+		});
+		var oDialog = new Dialog("fioriGuideEditorImportDialog", {
+			title: this.t("editor.importTitle"),
+			contentWidth: "36rem",
+			resizable: true,
+			draggable: true,
+			content: [
+				new VBox({
+					items: [
+						new MessageStrip({ text: this.t("editor.importInfo"), type: "Information", showIcon: true }).addStyleClass("sapUiSmallMarginBottom"),
+						new HBox({
+							alignItems: "Center",
+							items: [
+								new Button("fioriGuideEditorImportChoose", { text: this.t("editor.importChoose"), icon: "sap-icon://open-folder", press: function () {
+									oFileInput.value = "";
+									oFileInput.click();
+								} }).addStyleClass("sapUiTinyMarginEnd"),
+								new MText({ text: { path: "/files", formatter: function (s) {
+									return s || that.t("editor.importNoFile");
+								} } })
+							]
+						}),
+						new Label({ text: this.t("editor.importPaste"), labelFor: "fioriGuideEditorImportText" }).addStyleClass("sapUiSmallMarginTop"),
+						new TextArea("fioriGuideEditorImportText", { width: "100%", rows: 6, valueLiveUpdate: true, value: "{/pasted}",
+							liveChange: function (oEvent) {
+								oDialogModel.setProperty("/pasted", oEvent.getParameter("value"));
+								reparse();
+							} }).addStyleClass("fioriGuideEditorJson"),
+						new MessageStrip({ text: "{/problems}", type: "Warning", showIcon: true, visible: "{= !!${/problems} }" }).addStyleClass("sapUiTinyMarginTop"),
+						new Title({ text: { path: "/tours", formatter: function (a) {
+							return that.t("editor.importFound", [(a || []).length]);
+						} }, level: "H5" }).addStyleClass("sapUiSmallMarginTop"),
+						oList,
+						new CheckBox("fioriGuideEditorImportPublish", { wrapping: true, text: this.t("editor.importPublish"), selected: "{/publish}", visible: "{/dbEnabled}" })
+					]
+				}).addStyleClass("sapUiSmallMargin")
+			],
+			beginButton: oImportButton,
+			endButton: new Button({ text: this.t("editor.cancel"), press: function () {
+				oDialog.close();
+			} }),
+			afterClose: function () {
+				oDialog.destroy();
+				oFileInput.remove();
+			}
+		});
+		oDialog.setModel(oDialogModel);
+		oDialog.addStyleClass("sapUiSizeCompact");
+		oDialog.open();
+		return oDialog;
+	};
+
+	/** Saves imported tours as drafts and, when asked, publishes them one after the other. */
+	TourEditor.prototype._importTours = function (aTours, bPublish) {
+		var that = this;
+		aTours.forEach(function (oTour) {
+			DraftStore.save(oTour);
+		});
+		var iPublished = 0;
+		var pPublish = Promise.resolve();
+		if (bPublish) {
+			pPublish = this._ensurePublishKey().then(function () {
+				that._oPage.setBusy(true);
+				return aTours.reduce(function (p, oTour) {
+					return p.then(function () {
+						return that._oPlugin.publishTour(oTour);
+					}).then(function () {
+						iPublished++;
+					});
+				}, Promise.resolve());
+			}).then(function () {
+				that._oPage.setBusy(false);
+			}, function (oError) {
+				that._oPage.setBusy(false);
+				if (!oError || oError.message !== "cancelled") {
+					that._showDatabaseError(oError);
+				}
+			});
+		}
+		return pPublish.then(function () {
+			return that._oPlugin.onDraftsChanged();
+		}).then(function () {
+			return that.refreshContext();
+		}).then(function () {
+			var aKeys = (that._oModel.getProperty("/tours") || []).map(function (oItem) {
+				return oItem.key;
+			});
+			var oHere = aTours.filter(function (oTour) {
+				return aKeys.indexOf(oTour.id) >= 0;
+			})[0];
+			if (oHere) {
+				that._oModel.setProperty("/selectedTourKey", oHere.id);
+				return that._loadTour(oHere.id);
+			}
+		}).then(function () {
+			var iDrafts = aTours.length - iPublished;
+			MessageToast.show(iPublished && !iDrafts ? that.t("editor.importedDb", [iPublished])
+				: iPublished ? that.t("editor.importedMixed", [iPublished, iDrafts])
+					: that.t("editor.importedDrafts", [iDrafts]), { duration: 4000 });
 		});
 	};
 
