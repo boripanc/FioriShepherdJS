@@ -11,6 +11,10 @@
  *
  * A tour can go across apps: the author keeps the editor open, opens the next app and adds
  * more steps there. Those steps remember their app ("app" in the tour JSON).
+ *
+ * A tour can be a template (see TourTemplate): users never see it, and values that change
+ * from guide to guide are keys like {{customer}}. "New guide from template" asks for a value
+ * per key and opens the new guide in the editor, ready to save or publish.
  */
 sap.ui.define([
 	"sap/ui/model/json/JSONModel",
@@ -47,10 +51,12 @@ sap.ui.define([
 	"../AppMatch",
 	"../StartPage",
 	"sap/m/FlexItemData",
-	"./TourImport"
+	"./TourImport",
+	"../TourTemplate"
 ], function (JSONModel, Page, Bar, Title, Button, Label, Input, TextArea, CheckBox, Select, List, CustomListItem,
 	HBox, VBox, MText, ObjectStatus, Toolbar, ToolbarSpacer, OverflowToolbar, MessageToast, MessageBox, MessageStrip, Dialog, Item, Icon,
-	includeStylesheet, Text, TargetResolver, ElementPicker, SelectorBuilder, DraftStore, AppMatch, StartPage, FlexItemData, TourImport) {
+	includeStylesheet, Text, TargetResolver, ElementPicker, SelectorBuilder, DraftStore, AppMatch, StartPage, FlexItemData, TourImport,
+	TourTemplate) {
 	"use strict";
 
 	var NEW_TOUR_KEY = "__new";
@@ -233,7 +239,9 @@ sap.ui.define([
 	TourEditor.prototype._tourItems = function (aTours) {
 		var that = this;
 		return [{ key: NEW_TOUR_KEY, text: this.t("editor.newTour") }].concat(aTours.map(function (oTour) {
-			return { key: oTour.id, text: (Text.resolve(oTour.title) || oTour.id) + (DraftStore.get(oTour.id) ? " " + that.t("editor.draftSuffix") : "") };
+			return { key: oTour.id, text: (Text.resolve(oTour.title) || oTour.id)
+				+ (TourTemplate.isTemplate(oTour) ? " " + that.t("editor.templateSuffix") : "")
+				+ (DraftStore.get(oTour.id) ? " " + that.t("editor.draftSuffix") : "") };
 		}));
 	};
 
@@ -296,44 +304,55 @@ sap.ui.define([
 				// where users are taken when they start the guide from another page
 				start: StartPage.suggestion(),
 				version: 1,
+				template: false,
+				templateFields: [],
 				steps: []
 			});
 			return Promise.resolve();
 		}
 		return this._oPlugin.loadTourById(sKey).then(function (oTour) {
-			that._setTour({
-				id: oTour.id,
-				title: Text.resolve(oTour.title),
-				titleI18n: typeof oTour.title === "object" ? oTour.title : null,
-				autoStart: oTour.autoStart !== false,
-				onlyThisScreen: oTour.innerHash !== undefined,
-				innerHash: oTour.innerHash,
-				intent: oTour.intent,
-				appId: oTour.appId,
-				start: oTour.start || "",
-				listed: oTour.listed,
-				version: oTour.version || 1,
-				modal: oTour.modal,
-				steps: (oTour.steps || []).map(function (oStep) {
-					var oFound = oStep.target ? TargetResolver.resolve(oStep.target) : null;
-					return Object.assign({}, oStep, {
-						title: Text.resolve(oStep.title),
-						text: Text.resolve(oStep.text),
-						titleI18n: typeof oStep.title === "object" ? oStep.title : null,
-						textI18n: typeof oStep.text === "object" ? oStep.text : null,
-						position: oStep.position || "bottom",
-					}, actionOf(oStep), {
-						tcode: !!oStep.tcode,
-						fillValueI18n: typeof oStep.fillValue === "object" ? oStep.fillValue : null,
-						followUser: oStep.followUser !== false,
-						clickFirst: oStep.clickFirst === true,
-						autoNext: Number(oStep.autoNext) > 0 ? String(oStep.autoNext) : "",
-						targetLabel: oStep.target ? that._describeTarget(oStep.target) : that.t("editor.noTarget"),
-						quality: oStep.target ? (oFound ? "found" : "missing") : "none"
-					});
-				})
-			});
+			that._setTour(that._editorTour(oTour));
 		});
+	};
+
+	/** A tour definition (JSON) as the editor model holds it. */
+	TourEditor.prototype._editorTour = function (oTour) {
+		var that = this;
+		return {
+			id: oTour.id,
+			title: Text.resolve(oTour.title),
+			titleI18n: typeof oTour.title === "object" ? oTour.title : null,
+			autoStart: oTour.autoStart !== false,
+			onlyThisScreen: oTour.innerHash !== undefined,
+			innerHash: oTour.innerHash,
+			intent: oTour.intent,
+			appId: oTour.appId,
+			start: oTour.start || "",
+			listed: oTour.listed,
+			version: oTour.version || 1,
+			modal: oTour.modal,
+			template: TourTemplate.isTemplate(oTour),
+			templateFields: TourTemplate.isTemplate(oTour) ? TourTemplate.fieldsOf(oTour) : [],
+			fromTemplate: oTour.fromTemplate,
+			steps: (oTour.steps || []).map(function (oStep) {
+				var oFound = oStep.target ? TargetResolver.resolve(oStep.target) : null;
+				return Object.assign({}, oStep, {
+					title: Text.resolve(oStep.title),
+					text: Text.resolve(oStep.text),
+					titleI18n: typeof oStep.title === "object" ? oStep.title : null,
+					textI18n: typeof oStep.text === "object" ? oStep.text : null,
+					position: oStep.position || "bottom",
+				}, actionOf(oStep), {
+					tcode: !!oStep.tcode,
+					fillValueI18n: typeof oStep.fillValue === "object" ? oStep.fillValue : null,
+					followUser: oStep.followUser !== false,
+					clickFirst: oStep.clickFirst === true,
+					autoNext: Number(oStep.autoNext) > 0 ? String(oStep.autoNext) : "",
+					targetLabel: oStep.target ? that._describeTarget(oStep.target) : that.t("editor.noTarget"),
+					quality: oStep.target ? (oFound ? "found" : "missing") : "none"
+				});
+			})
+		};
 	};
 
 	TourEditor.prototype._setTour = function (oTour) {
@@ -501,12 +520,24 @@ sap.ui.define([
 				new Label({ text: { path: "doer", formatter: function (sDoer) {
 					return that.t(sDoer === "guide" ? "editor.valueGuide" : "editor.valueUser");
 				} }, wrapping: true, visible: "{= ${quality} !== 'none' && !(${doer} === 'user' && ${then} === 'click') }" }),
-				new Input("fioriGuideEditorValue", {
-					value: "{value}",
-					valueLiveUpdate: true,
-					placeholder: this.t("editor.valuePlaceholder"),
+				new HBox({
+					alignItems: "Center",
 					visible: "{= ${quality} !== 'none' && !(${doer} === 'user' && ${then} === 'click') }",
-					liveChange: this._markDirty.bind(this)
+					items: [
+						new Input("fioriGuideEditorValue", {
+							value: "{value}",
+							valueLiveUpdate: true,
+							placeholder: this.t("editor.valuePlaceholder"),
+							liveChange: this._markDirty.bind(this)
+						}).setLayoutData(new FlexItemData({ growFactor: 1 })),
+						// templates: turn the typed value into a key that is filled in per guide
+						new Button("fioriGuideEditorMakeKey", { icon: "sap-icon://key", text: this.t("editor.makeKey"), type: "Transparent",
+							tooltip: this.t("editor.makeKeyTooltip"),
+							visible: { parts: ["/tour/template", "value"], formatter: function (bTemplate, sValue) {
+								return !!bTemplate && !TourTemplate.hasKey(sValue);
+							} },
+							press: this._makeKey.bind(this) })
+					]
 				}),
 				new CheckBox("fioriGuideEditorTcode", { wrapping: true, text: this.t("editor.tcode"), selected: "{tcode}",
 					visible: "{= ${quality} !== 'none' && ${doer} === 'user' && !!${value} && ${then} !== 'click' }",
@@ -571,11 +602,21 @@ sap.ui.define([
 							showIcon: true
 						}),
 						new Label({ text: this.t("editor.tour") }),
-						oTourSelect,
+						new HBox({
+							alignItems: "Center",
+							items: [
+								oTourSelect.setLayoutData(new FlexItemData({ growFactor: 1 })),
+								new Button("fioriGuideEditorFromTemplate", { icon: "sap-icon://doc-attachment", text: this.t("editor.fromTemplate"),
+									tooltip: this.t("editor.fromTemplateTooltip"), type: "Transparent", press: this._openFromTemplate.bind(this) })
+							]
+						}),
 						new Label({ text: this.t("editor.tourTitle"), required: true }),
 						new Input("fioriGuideEditorTourTitle", { value: "{/tour/title}", valueLiveUpdate: true, placeholder: this.t("editor.tourTitlePlaceholder"), liveChange: this._markDirty.bind(this) }),
 						new CheckBox({ wrapping: true, text: this.t("editor.autoStart"), selected: "{/tour/autoStart}", select: this._markDirty.bind(this) }),
 						new CheckBox({ wrapping: true, text: this.t("editor.onlyThisScreen"), selected: "{/tour/onlyThisScreen}", select: this._markDirty.bind(this) }),
+						new CheckBox("fioriGuideEditorTemplate", { wrapping: true, text: this.t("editor.template"), selected: "{/tour/template}",
+							select: this._markDirty.bind(this) }),
+						this._createTemplatePanel(),
 						new Label({ text: this.t("editor.startPage"), wrapping: true, labelFor: "fioriGuideEditorStartPage" }),
 						new HBox({
 							alignItems: "Center",
@@ -647,6 +688,32 @@ sap.ui.define([
 
 	TourEditor.prototype._markDirty = function () {
 		this._oModel.setProperty("/dirty", true);
+		this._syncTemplateFields();
+	};
+
+	/** Keeps the template's key list in line with the {{keys}} the steps use. */
+	TourEditor.prototype._syncTemplateFields = function () {
+		var oTour = this._oModel.getProperty("/tour");
+		if (!oTour || !oTour.template) {
+			return;
+		}
+		var aOld = oTour.templateFields || [];
+		var aNew = TourTemplate.fieldsOf({
+			title: oTour.title,
+			start: oTour.start,
+			steps: (oTour.steps || []).map(function (oStep) {
+				return { title: oStep.title, text: oStep.text, value: oStep.value };
+			}),
+			templateFields: aOld
+		});
+		var fnKeys = function (a) {
+			return a.map(function (o) {
+				return o.key;
+			}).join("\n");
+		};
+		if (fnKeys(aOld) !== fnKeys(aNew)) {
+			this._oModel.setProperty("/tour/templateFields", aNew);
+		}
 	};
 
 	TourEditor.prototype._steps = function () {
@@ -839,8 +906,16 @@ sap.ui.define([
 	TourEditor.prototype._toDefinition = function () {
 		var oTour = this._oModel.getProperty("/tour");
 		var oContext = this._oModel.getProperty("/context");
+		var sId = oTour.id || slug(oContext.intent + "-" + oTour.title) || "tour-" + Date.now();
+		// a guide made from a template never takes the id of the template or of another guide
+		if (!oTour.id && (oTour.takenIds || []).indexOf(sId) >= 0) {
+			var sBase = sId.slice(0, 36);
+			for (var n = 2; (oTour.takenIds || []).indexOf(sId) >= 0; n++) {
+				sId = sBase + "-" + n;
+			}
+		}
 		var oDef = {
-			id: oTour.id || slug(oContext.intent + "-" + oTour.title) || "tour-" + Date.now(),
+			id: sId,
 			title: i18nValue(oTour.titleI18n, oTour.title),
 			intent: oTour.intent || oContext.intent,
 			autoStart: !!oTour.autoStart,
@@ -857,6 +932,9 @@ sap.ui.define([
 		}
 		if (oTour.listed === false) {
 			oDef.listed = false;
+		}
+		if (oTour.fromTemplate) {
+			oDef.fromTemplate = oTour.fromTemplate;
 		}
 		if (oTour.onlyThisScreen) {
 			oDef.innerHash = oTour.innerHash !== undefined ? oTour.innerHash : screenPattern(oContext.innerHash);
@@ -922,6 +1000,11 @@ sap.ui.define([
 			});
 			return oOut;
 		});
+		if (oTour.template) {
+			oDef.template = true;
+			// keys still in use, with the label and example value the author gave them
+			oDef.templateFields = TourTemplate.fieldsOf(Object.assign({}, oDef, { templateFields: oTour.templateFields || [] }));
+		}
 		return oDef;
 	};
 
@@ -958,6 +1041,10 @@ sap.ui.define([
 			return;
 		}
 		var oDef = this._toDefinition();
+		if (oDef.template) {
+			// a template runs with its example values
+			oDef = Object.assign(TourTemplate.fill(oDef, TourTemplate.defaults(oDef)), { id: oDef.id });
+		}
 		this._oPicker.stop();
 		this._oPlugin.previewTour(oDef);
 	};
@@ -1370,6 +1457,251 @@ sap.ui.define([
 					: that.t("editor.importedDrafts", [iDrafts]), { duration: 4000 });
 		});
 	};
+
+	/* ---------------------------------------------------------------------- */
+	/* Templates                                                               */
+	/* ---------------------------------------------------------------------- */
+
+	/** The keys of a template with their label and example value (shown while "template" is on). */
+	TourEditor.prototype._createTemplatePanel = function () {
+		var that = this;
+		return new VBox("fioriGuideEditorTemplatePanel", {
+			visible: "{= !!${/tour/template} }",
+			items: [
+				// setText, not the constructor: the braces of {{key}} would be read as a binding
+				new MessageStrip({ type: "Information", showIcon: true }).setText(this.t("editor.templateInfo", [TourTemplate.placeholder("customer")]))
+					.addStyleClass("sapUiTinyMarginBottom"),
+				new MText({ text: this.t("editor.templateNoKeys"), visible: "{= !(${/tour/templateFields} || []).length }" }),
+				new VBox({
+					items: {
+						path: "/tour/templateFields",
+						templateShareable: false,
+						factory: function (sId) {
+							return new VBox(sId, {
+								items: [
+									new Label({ text: { path: "key", formatter: function (sKey) {
+										return that.t("editor.templateKey", [TourTemplate.placeholder(sKey)]);
+									} }, wrapping: true }),
+									new HBox({
+										items: [
+											new Input({ value: "{label}", valueLiveUpdate: true, placeholder: that.t("editor.templateLabel"),
+												tooltip: that.t("editor.templateLabel"), liveChange: that._markDirty.bind(that) })
+												.setLayoutData(new FlexItemData({ growFactor: 1 })).addStyleClass("sapUiTinyMarginEnd"),
+											new Input({ value: "{default}", valueLiveUpdate: true, placeholder: that.t("editor.templateExample"),
+												tooltip: that.t("editor.templateExample"), liveChange: that._markDirty.bind(that) })
+												.setLayoutData(new FlexItemData({ growFactor: 1 }))
+										]
+									})
+								]
+							}).addStyleClass("fioriGuideEditorTemplateKey");
+						}
+					}
+				})
+			]
+		}).addStyleClass("fioriGuideEditorTemplatePanel");
+	};
+
+	/** Replaces the selected step's value with a {{key}}; the old value becomes its example. */
+	TourEditor.prototype._makeKey = function () {
+		var that = this;
+		var iIndex = this._oModel.getProperty("/selectedStep");
+		var sPath = "/tour/steps/" + iIndex;
+		var oStep = this._oModel.getProperty(sPath);
+		if (!oStep) {
+			return null;
+		}
+		var sValue = String(oStep.value || "");
+		var oInput = new Input("fioriGuideEditorKeyName", { width: "100%", value: TourTemplate.keyFrom(oStep.title) || "value" + (iIndex + 1) });
+		var oDialog = new Dialog("fioriGuideEditorKeyDialog", {
+			title: this.t("editor.makeKeyTitle"),
+			contentWidth: "24rem",
+			content: [
+				new VBox({
+					items: [
+						new MText().setText(this.t("editor.makeKeyInfo", [sValue || "-"])).addStyleClass("sapUiSmallMarginBottom"),
+						new Label({ text: this.t("editor.keyName"), labelFor: "fioriGuideEditorKeyName" }),
+						oInput
+					]
+				}).addStyleClass("sapUiSmallMargin")
+			],
+			beginButton: new Button("fioriGuideEditorKeyOk", { text: this.t("editor.ok"), type: "Emphasized", press: function () {
+				var sKey = TourTemplate.keyFrom(oInput.getValue());
+				if (!sKey) {
+					oInput.setValueState("Error");
+					return;
+				}
+				var aFields = (that._oModel.getProperty("/tour/templateFields") || []).filter(function (o) {
+					return o.key !== sKey;
+				});
+				aFields.push({ key: sKey, label: TourTemplate.labelOf(sKey), "default": sValue });
+				that._oModel.setProperty("/tour/templateFields", aFields);
+				that._oModel.setProperty(sPath + "/value", TourTemplate.placeholder(sKey));
+				that._markDirty();
+				oDialog.close();
+			} }),
+			endButton: new Button({ text: this.t("editor.cancel"), press: function () {
+				oDialog.close();
+			} }),
+			afterClose: function () {
+				oDialog.destroy();
+			}
+		});
+		oDialog.addStyleClass("sapUiSizeCompact");
+		oDialog.open();
+		return oDialog;
+	};
+
+	/** "New guide from template": choose a template, fill in its keys, open the new guide. */
+	TourEditor.prototype._openFromTemplate = function () {
+		var that = this;
+		this._oPage.setBusy(true);
+		return Promise.all([this._oPlugin.getTemplates(), this._oPlugin.getAllTourIds().catch(function () {
+			return [];
+		})]).then(function (aResults) {
+			var aTemplates = aResults[0];
+			that._aTakenIds = aResults[1];
+			that._oPage.setBusy(false);
+			if (!aTemplates.length) {
+				MessageBox.information(that.t("editor.noTemplates"));
+				return null;
+			}
+			return that._showFromTemplateDialog(aTemplates);
+		}, function (oError) {
+			that._oPage.setBusy(false);
+			that._showDatabaseError(oError);
+		});
+	};
+
+	TourEditor.prototype._showFromTemplateDialog = function (aTemplates) {
+		var that = this;
+		var mLoaded = {};
+		var oDialogModel = new JSONModel({
+			templates: aTemplates.map(function (oTour) {
+				return { key: oTour.id, text: (Text.resolve(oTour.title) || oTour.id) + " · " + AppMatch.labelOf(oTour) };
+			}),
+			selected: aTemplates[0].id,
+			title: "",
+			titlePlaceholder: "",
+			fields: [],
+			busy: false
+		});
+
+		function load(sId) {
+			var oEntry = aTemplates.filter(function (o) {
+				return o.id === sId;
+			})[0];
+			oDialogModel.setProperty("/busy", true);
+			var p = Array.isArray(oEntry.steps) ? Promise.resolve(oEntry) : that._oPlugin.loadTourById(sId);
+			return p.then(function (oFull) {
+				mLoaded[sId] = oFull;
+				oDialogModel.setProperty("/fields", TourTemplate.fieldsOf(oFull).map(function (oField) {
+					return Object.assign({ value: oField["default"] }, oField);
+				}));
+				oDialogModel.setProperty("/title", "");
+				oDialogModel.setProperty("/titlePlaceholder", Text.resolve(oFull.title) || "");
+				oDialogModel.setProperty("/busy", false);
+			}, function (oError) {
+				oDialogModel.setProperty("/busy", false);
+				that._showDatabaseError(oError);
+			});
+		}
+
+		var oDialog = new Dialog("fioriGuideEditorTemplateDialog", {
+			title: this.t("editor.fromTemplateTitle"),
+			contentWidth: "30rem",
+			resizable: true,
+			draggable: true,
+			busyIndicatorDelay: 0,
+			busy: "{/busy}",
+			content: [
+				new VBox({
+					items: [
+						new Label({ text: this.t("editor.templateChoose"), labelFor: "fioriGuideEditorTemplateSelect" }),
+						new Select("fioriGuideEditorTemplateSelect", {
+							width: "100%",
+							selectedKey: "{/selected}",
+							items: { path: "/templates", template: new Item({ key: "{key}", text: "{text}" }), templateShareable: false },
+							change: function (oEvent) {
+								load(oEvent.getParameter("selectedItem").getKey());
+							}
+						}),
+						new Label({ text: this.t("editor.templateNewTitle"), labelFor: "fioriGuideEditorTemplateTitle" }).addStyleClass("sapUiSmallMarginTop"),
+						new Input("fioriGuideEditorTemplateTitle", { value: "{/title}", valueLiveUpdate: true, placeholder: "{/titlePlaceholder}" }),
+						new Title({ text: this.t("editor.templateValues"), level: "H5", visible: "{= ${/fields}.length > 0 }" }).addStyleClass("sapUiSmallMarginTop"),
+						new VBox({
+							items: {
+								path: "/fields",
+								templateShareable: false,
+								factory: function (sId, oCtx) {
+									var sInputId = "fioriGuideEditorTemplateValue-" + oCtx.getProperty("key");
+									return new VBox(sId, {
+										items: [
+											new Label({ text: "{label}", labelFor: sInputId, wrapping: true }),
+											new Input(sInputId, { value: "{value}", valueLiveUpdate: true, liveChange: function (oEvent) {
+												oEvent.getSource().setValueState("None");
+											} })
+												.setPlaceholder(TourTemplate.placeholder(oCtx.getProperty("key")))
+										]
+									});
+								}
+							}
+						})
+					]
+				}).addStyleClass("sapUiSmallMargin")
+			],
+			beginButton: new Button("fioriGuideEditorTemplateCreate", { text: this.t("editor.templateCreate"), type: "Emphasized", press: function () {
+				var oTemplate = mLoaded[oDialogModel.getProperty("/selected")];
+				if (!oTemplate) {
+					return;
+				}
+				var mValues = {};
+				var bMissing = false;
+				oDialogModel.getProperty("/fields").forEach(function (oField) {
+					var sValue = String(oField.value === undefined || oField.value === null ? "" : oField.value).trim();
+					var oInput = sap.ui.getCore().byId("fioriGuideEditorTemplateValue-" + oField.key);
+					if (oInput) {
+						oInput.setValueState(sValue ? "None" : "Error");
+					}
+					bMissing = bMissing || !sValue;
+					mValues[oField.key] = sValue;
+				});
+				if (bMissing) {
+					MessageToast.show(that.t("editor.templateNeedValues"));
+					return;
+				}
+				var sTitle = String(oDialogModel.getProperty("/title") || "").trim();
+				oDialog.close();
+				that._createFromTemplate(oTemplate, mValues, sTitle);
+			} }),
+			endButton: new Button({ text: this.t("editor.cancel"), press: function () {
+				oDialog.close();
+			} }),
+			afterClose: function () {
+				oDialog.destroy();
+			}
+		});
+		oDialog.setModel(oDialogModel);
+		oDialog.addStyleClass("sapUiSizeCompact");
+		oDialog.open();
+		load(aTemplates[0].id);
+		return oDialog;
+	};
+
+	/** Opens a new, unsaved guide made from the template; the author then saves or publishes it. */
+	TourEditor.prototype._createFromTemplate = function (oTemplate, mValues, sTitle) {
+		var oTour = TourTemplate.fill(oTemplate, mValues);
+		if (sTitle) {
+			oTour.title = sTitle;
+		}
+		var oEditorTour = this._editorTour(oTour);
+		oEditorTour.id = ""; // a new guide: Save gives it its own id, never the template's
+		oEditorTour.takenIds = (this._aTakenIds || []).concat([oTemplate.id]);
+		this._oModel.setProperty("/selectedTourKey", NEW_TOUR_KEY);
+		this._setTour(oEditorTour);
+		this._markDirty();
+		MessageToast.show(this.t("editor.templateCreated"), { duration: 5000 });
+	};
+
 
 	TourEditor._slug = slug;
 	TourEditor._screenPattern = screenPattern;
