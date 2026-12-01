@@ -1,6 +1,21 @@
-sap.ui.define(["sap/ui/core/mvc/Controller", "sap/ui/model/Filter", "sap/ui/model/FilterOperator"], function (Controller, Filter, FilterOperator) {
+sap.ui.define(["sap/ui/core/mvc/Controller", "sap/ui/model/Filter", "sap/ui/model/FilterOperator", "sap/m/Token"], function (Controller, Filter, FilterOperator, Token) {
 	"use strict";
 	return Controller.extend("fiori.shepherd.guide.demo.view.Main", {
+		onInit: function () {
+			// typed text + Enter becomes a token
+			this.byId("newTags").addValidator(function (mArgs) {
+				return new Token({ key: mArgs.text, text: mArgs.text });
+			});
+		},
+		// a field that only appears after a click (like an in-place editor)
+		onAddNote: function () {
+			this.byId("addNote").setVisible(false);
+			var oNote = this.byId("newNote");
+			oNote.setVisible(true);
+			setTimeout(function () {
+				oNote.focus();
+			}, 50);
+		},
 		onSearch: function (oEvent) {
 			var sQuery = oEvent.getParameter("query");
 			this.byId("ordersTable").getBinding("items").filter(sQuery ? new Filter({

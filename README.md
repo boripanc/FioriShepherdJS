@@ -379,6 +379,34 @@ something: the guide really presses them.
 and choose *Then*: *Press Enter* or *Click the element* (the tour goes on by itself), or *Nothing more* (the user
 checks the value and presses Next).
 
+### Fields that need a click before you can type
+
+Some fields only take input after a click: a ComboBox or Select, a date picker, a MultiInput (tokens), a value-help
+field, a table cell or "Add a note" link that turns into an input, a field in a popover, or a SAP GUI for HTML field
+that is read-only until clicked. For those the guide clicks first, then types:
+
+```json
+{ "target": { "controlId": "priority" }, "fillValue": "Medium", "clickFirst": true },
+{ "target": { "controlId": "addNote" }, "fillValue": "Call the customer first" }
+```
+
+- `clickFirst: true` (with `fillValue`): the guide clicks the element, waits for the field the click opens or focuses
+  (in place, in a popover or dialog) and types the value there. It does this by itself when the highlighted element
+  has no editable field, like the link in the second line; `clickFirst: false` turns that off.
+- `clickWait`: milliseconds the app gets after the click before the guide types (default 300). The guide then looks
+  for the field for 3 more seconds; if none turns up it says so and the user types it.
+- `typeKeys: true` types key by key (key events for every character) instead of setting the value, for fields that
+  only react to real typing. Fields that are not UI5 controls (SAP GUI for HTML) are always typed key by key after
+  the click.
+- The value is put in the way the control expects it: a ComboBox, Select or MultiComboBox picks the item whose key or
+  text matches (several for MultiComboBox, separated by commas), a MultiInput gets the text plus Enter (so the app
+  makes a token), a date picker gets the value with its change event.
+- Steps where *the user* types (`expectValue`) work the same way: when the highlighted element has no field to type
+  in, the popup says *Click the field, then type* and checks the field that appears after the user's click. Values
+  picked from a list (ComboBox, date picker, value help) count too, not only typed ones.
+
+**In the editor:** for a guide step with a value, tick *Click the field first, then type*.
+
 ## Following the user
 
 Users often do what a step says right in the app instead of pressing Next in the popup. A step with a Next button
@@ -547,6 +575,9 @@ A steps file:
 | `fillValue` | The guide types this into the target field for the user. See [steps the guide does](#steps-the-guide-does-for-the-user). |
 | `pressEnter` | With `fillValue`: also press Enter in the field, then go on by itself. |
 | `autoClick` | `true`: the guide clicks the target for the user, then goes on by itself. |
+| `clickFirst` | With `fillValue`: `true` = click the target first, then type into the field that the click opens or focuses. Automatic when the target has no editable field; `false` turns it off. See [fields that need a click](#fields-that-need-a-click-before-you-can-type). |
+| `clickWait` | Click-then-type: milliseconds the app gets after the click before the guide types (default 300). |
+| `typeKeys` | `true`: the guide types key by key (key events per character) instead of setting the value. |
 | `actionDelay` | Milliseconds the step is shown before the guide fills / clicks (default 1500). |
 | `autoNext` | Seconds: the step goes on to the next step by itself after this long (the last step ends the guide). The Next button and the usual ways on still work meanwhile; the popup shows a countdown. Ignored on steps where the guide clicks / presses Enter itself. |
 | `tcode` | `"VA01"`: transaction code step in SAP GUI for HTML (command field, ignores `/n` `/o`, continues on Enter). |

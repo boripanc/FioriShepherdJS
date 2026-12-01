@@ -41,6 +41,21 @@
 						<Input id="newCustomer"/>
 						<Label text="Net Amount" labelFor="newAmount"/>
 						<Input id="newAmount" type="Number"/>
+						<Label text="Priority" labelFor="newPriority"/>
+						<ComboBox id="newPriority" width="100%">
+							<core:Item key="1" text="High"/>
+							<core:Item key="2" text="Medium"/>
+							<core:Item key="3" text="Low"/>
+						</ComboBox>
+						<Label text="Delivery Date" labelFor="newDate"/>
+						<DatePicker id="newDate" valueFormat="yyyy-MM-dd" displayFormat="yyyy-MM-dd"/>
+						<Label text="Tags" labelFor="newTags"/>
+						<MultiInput id="newTags" showValueHelp="false"/>
+						<Label text="Note"/>
+						<HBox id="noteBox">
+							<Link id="addNote" text="Add a note" press=".onAddNote"/>
+							<Input id="newNote" visible="false" width="18rem"/>
+						</HBox>
 					</VBox>
 				</content>
 				<beginButton><Button text="Save" type="Emphasized" press=".onCloseDialog"/></beginButton>
