@@ -93,7 +93,7 @@ sap.ui.define([
 	function newStepFields(oTarget) {
 		var bOkCode = !!(oTarget && oTarget.webgui === "okcode");
 		return { position: bOkCode ? "bottom-start" : "bottom", doer: "user", value: "", then: bOkCode ? "enter" : "none",
-			tcode: bOkCode, followUser: true };
+			tcode: bOkCode, followUser: true, autoNext: "" };
 	}
 
 	/** Which "the step continues when ..." sentence the editor shows. */
@@ -324,6 +324,7 @@ sap.ui.define([
 						tcode: !!oStep.tcode,
 						fillValueI18n: typeof oStep.fillValue === "object" ? oStep.fillValue : null,
 						followUser: oStep.followUser !== false,
+						autoNext: Number(oStep.autoNext) > 0 ? String(oStep.autoNext) : "",
 						targetLabel: oStep.target ? that._describeTarget(oStep.target) : that.t("editor.noTarget"),
 						quality: oStep.target ? (oFound ? "found" : "missing") : "none"
 					});
@@ -526,7 +527,20 @@ sap.ui.define([
 				}).addStyleClass("fioriGuideEditorContinues sapUiTinyMarginTop"),
 				new CheckBox("fioriGuideEditorFollowUser", { wrapping: true, text: this.t("editor.followUser"), selected: "{followUser}",
 					visible: "{= ${quality} === 'none' || (${doer} === 'user' && ${then} === 'none' && !${value}) }",
-					select: this._markDirty.bind(this) })
+					select: this._markDirty.bind(this) }),
+				// not for steps where the guide clicks / presses Enter: those go on by themselves
+				new Label({ text: this.t("editor.autoNext"), wrapping: true, labelFor: "fioriGuideEditorAutoNext",
+					visible: "{= ${quality} === 'none' || !(${doer} === 'guide' && (${then} === 'click' || (${then} === 'enter' && !!${value}))) }" }),
+				new Input("fioriGuideEditorAutoNext", {
+					type: "Number",
+					width: "8rem",
+					value: "{autoNext}",
+					valueLiveUpdate: true,
+					description: this.t("editor.autoNextUnit"),
+					placeholder: this.t("editor.autoNextPlaceholder"),
+					visible: "{= ${quality} === 'none' || !(${doer} === 'guide' && (${then} === 'click' || (${then} === 'enter' && !!${value}))) }",
+					liveChange: this._markDirty.bind(this)
+				})
 			]
 		}).addStyleClass("fioriGuideEditorStepForm");
 
@@ -883,6 +897,11 @@ sap.ui.define([
 			// "follow the user" is on by default for Next steps; only the opt-out is stored
 			if (oStep.followUser === false && !oOut.advanceOn && !oOut.fillValue && !oOut.autoClick) {
 				oOut.followUser = false;
+			}
+			// seconds after which the step goes on by itself (the Next button stays)
+			var fAutoNext = Number(String(oStep.autoNext === undefined || oStep.autoNext === null ? "" : oStep.autoNext).replace(",", "."));
+			if (fAutoNext > 0 && !(oOut.autoClick || oOut.pressEnter)) {
+				oOut.autoNext = Math.round(fAutoNext * 10) / 10;
 			}
 			["waitFor", "skipIfMissing", "canClickTarget", "classes", "showNext", "expectHint", "blockWrongValue", "actionDelay"].forEach(function (sKey) {
 				if (oStep[sKey] !== undefined && oStep[sKey] !== null) {

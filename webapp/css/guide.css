@@ -172,6 +172,11 @@
 	font-size: var(--sapFontSize, 0.875rem);
 	font-style: italic;
 }
+.fioriGuideAutoNext {
+	margin-top: 0.5rem;
+	font-size: var(--sapFontSmallSize, 0.75rem);
+	color: var(--sapContent_LabelColor, #556b82);
+}
 .fioriGuideAuto.fioriGuideAutoDone {
 	background: var(--sapSuccessBackground, #f5fae5);
 	border-color: var(--sapSuccessBorderColor, #36a41d);
