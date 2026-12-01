@@ -96,15 +96,19 @@ try {
 	await choose("#fioriGuideEditorThen", "Click the element");
 	check(/guide clicks/i.test(await page.textContent("#fioriGuideEditorContinues")), "The step says the guide clicks and goes on");
 	check(await page.locator("#fioriGuideEditorTcode").isVisible() === false, "No T-code option for a value the guide types");
+	check(await page.locator("#fioriGuideEditorClickFirst").isVisible(), "A guide step with a value offers 'click the field first'");
+	await page.click("#fioriGuideEditorClickFirst");
 	await page.click("#fioriGuideEditorSave");
 	await page.waitForTimeout(1200);
 	const autoDraft = Object.values(await page.evaluate(() => JSON.parse(localStorage.getItem("fiori.shepherd.guide.drafts") || "{}")))[0];
 	check(autoDraft && autoDraft.steps[1].autoClick === true && autoDraft.steps[1].fillValue === "Sample" && !autoDraft.steps[1].advanceOn,
 		"A step the guide clicks is saved with autoClick and fillValue");
+	check(autoDraft && autoDraft.steps[1].clickFirst === true, "'Click the field first' is saved as clickFirst");
 	// saving reloads the tour: open step 2 again, the fill value comes back from the draft
 	await page.locator("#fioriGuideEditor .fioriGuideEditorStepTarget").nth(1).click();
 	await page.waitForTimeout(300);
 	check(await page.inputValue("#fioriGuideEditorValue-inner") === "Sample", "The fill value is loaded back into the editor");
+	check(await page.locator("#fioriGuideEditorClickFirst input, #fioriGuideEditorClickFirst-CbBg").first().evaluate((e) => e.closest(".sapMCb").getAttribute("aria-checked") === "true"), "'Click the field first' is loaded back into the editor");
 	await page.fill("#fioriGuideEditorValue-inner", "");
 	await choose("#fioriGuideEditorDoer", "The user");
 	check(await page.locator("#fioriGuideEditorValue").isVisible() === false, "No value field when the user only clicks");

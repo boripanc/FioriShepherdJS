@@ -49,12 +49,19 @@
 			'<div class="field"><label for="M0:46:::2:20">Ship-To Party</label><input id="M0:46:::2:20" title="Ship-To Party"></div>' +
 			'<div class="field"><label for="M0:46:::3:20">Cust. Reference</label><input id="M0:46:::3:20" title="Customer Reference"></div>' +
 			'<div class="field"><label for="M0:46:::5:20">Req. Deliv.Date</label><input id="M0:46:::5:20" title="Requested delivery date"></div>' +
+			'<div class="field"><label for="M0:46:::6:20">Notes</label><input id="M0:46:::6:20" title="Notes" readonly class="lsReadOnlyUntilClick"></div>' +
 			'<table class="items"><tr><th>Item</th><th>Material</th><th>Order Quantity</th></tr>' +
 			'<tr><td>10</td><td><input id="M0:46:::7:3" title="Material"></td><td><input id="M0:46:::7:22" title="Order Quantity"></td></tr>' +
 			'<tr><td></td><td><input id="M0:46:::8:3" title="Material"></td><td><input id="M0:46:::8:22" title="Order Quantity"></td></tr>' +
 			'</table></div>'
 	};
 	var current = "home";
+	// like some SAP GUI fields: read-only until the user clicks into it
+	document.addEventListener("mousedown", function (e) {
+		if (e.target.classList && e.target.classList.contains("lsReadOnlyUntilClick")) {
+			e.target.readOnly = false;
+		}
+	}, true);
 	function show(name) {
 		document.getElementById("screen").innerHTML = screens[name];
 		document.getElementById("wnd[0]/sbar").textContent = "";

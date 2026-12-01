@@ -177,6 +177,11 @@
 	font-size: var(--sapFontSmallSize, 0.75rem);
 	color: var(--sapContent_LabelColor, #556b82);
 }
+.fioriGuideAuto.fioriGuideAutoFailed {
+	background: var(--sapWarningBackground, #fff8d6);
+	border-color: var(--sapWarningBorderColor, #e76500);
+	font-style: normal;
+}
 .fioriGuideAuto.fioriGuideAutoDone {
 	background: var(--sapSuccessBackground, #f5fae5);
 	border-color: var(--sapSuccessBorderColor, #36a41d);

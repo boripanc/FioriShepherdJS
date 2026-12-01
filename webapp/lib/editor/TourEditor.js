@@ -95,7 +95,7 @@ sap.ui.define([
 	function newStepFields(oTarget) {
 		var bOkCode = !!(oTarget && oTarget.webgui === "okcode");
 		return { position: bOkCode ? "bottom-start" : "bottom", doer: "user", value: "", then: bOkCode ? "enter" : "none",
-			tcode: bOkCode, followUser: true, autoNext: "" };
+			tcode: bOkCode, followUser: true, autoNext: "", clickFirst: false };
 	}
 
 	/** Which "the step continues when ..." sentence the editor shows. */
@@ -326,6 +326,7 @@ sap.ui.define([
 						tcode: !!oStep.tcode,
 						fillValueI18n: typeof oStep.fillValue === "object" ? oStep.fillValue : null,
 						followUser: oStep.followUser !== false,
+						clickFirst: oStep.clickFirst === true,
 						autoNext: Number(oStep.autoNext) > 0 ? String(oStep.autoNext) : "",
 						targetLabel: oStep.target ? that._describeTarget(oStep.target) : that.t("editor.noTarget"),
 						quality: oStep.target ? (oFound ? "found" : "missing") : "none"
@@ -509,6 +510,11 @@ sap.ui.define([
 				}),
 				new CheckBox("fioriGuideEditorTcode", { wrapping: true, text: this.t("editor.tcode"), selected: "{tcode}",
 					visible: "{= ${quality} !== 'none' && ${doer} === 'user' && !!${value} && ${then} !== 'click' }",
+					select: this._markDirty.bind(this) }),
+				// fields that take input only after a click: drop-downs, date pickers, value help,
+				// table cells or SAP GUI fields that switch to edit mode, fields in a popover
+				new CheckBox("fioriGuideEditorClickFirst", { wrapping: true, text: this.t("editor.clickFirst"), selected: "{clickFirst}",
+					visible: "{= ${quality} !== 'none' && ${doer} === 'guide' && !!${value} }",
 					select: this._markDirty.bind(this) }),
 				new Label({ text: this.t("editor.then"), visible: "{= ${quality} !== 'none' }" }),
 				new Select("fioriGuideEditorThen", {
@@ -879,6 +885,9 @@ sap.ui.define([
 						oOut.fillValue = i18nValue(oStep.fillValueI18n, sValue);
 						if (oStep.then === "enter") {
 							oOut.pressEnter = true;
+						}
+						if (oStep.clickFirst === true) {
+							oOut.clickFirst = true;
 						}
 					}
 					if (oStep.then === "click") {

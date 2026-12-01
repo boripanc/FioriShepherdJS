@@ -18,6 +18,13 @@
  *   fillValue      the tour types this into the target field for the user (UI5 input or SAP GUI field)
  *   pressEnter     after fillValue: the tour also presses Enter in the field and goes on
  *   autoClick      true: the tour clicks the target for the user (after fillValue, if any) and goes on
+ *   clickFirst     with fillValue: true = the tour first clicks the target, then types the value
+ *                  into the field that the click opens or focuses (ComboBox, date picker, value
+ *                  help, table cell or SAP GUI field that switches to edit mode, a field in a
+ *                  popover). Done anyway when the target has no editable field; false turns that off.
+ *                  With autoClick the element is not clicked a second time; the tour just goes on.
+ *   clickWait      "click, then type": ms the app gets after the click before typing (default 300)
+ *   typeKeys       true: type key by key (key events per character) instead of setting the value
  *   actionDelay    ms the step is shown before the tour fills / clicks, so the user can follow
  *                  (default 1500)
  *   showNext       keep the Next button although advanceOn is set
@@ -61,6 +68,8 @@ sap.ui.define([
 
 	var RUNNING_CLASS = "fioriGuideTourRunning"; // on <body> while a tour is on the screen
 
+	var CLICK_WAIT_MS = 300; // "click, then type": time the app gets to open the field after the click
+	var FIELD_TIMEOUT_MS = 3000; // ... and how long the guide looks for that field
 	var ACTION_DELAY_MS = 1500; // how long a step is shown before the tour fills / clicks for the user
 	var RESUME_WAIT_MS = 10000; // a freshly opened app may need a while to render its controls
 
@@ -417,101 +426,157 @@ sap.ui.define([
 			if (oText) {
 				oText.appendChild(oBox);
 			}
-			if (!oInput) {
+			if (oInput && StepAction.isEditable(oInput)) {
+				attach(true);
 				return;
 			}
-
-			function isRight() {
-				return InputCheck.matches(InputCheck.valueOf(oInput), oStep.expectValue, oStep.tcode);
+			// "Click, then type": the field turns up (in place, in a popover / dialog) or becomes
+			// editable only when the user clicks the element. Look for it after each click on it.
+			if (!oFound) {
+				return;
 			}
-			function refresh(bShowError) {
-				var bRight = isRight();
-				oBox.classList.toggle("fioriGuideExpectOk", bRight);
-				oBox.classList.toggle("fioriGuideExpectError", !bRight && !!bShowError);
-				oState.textContent = bRight ? "\u2713" : bShowError ? oBundle.getText("typeWrong", [sShown]) : "";
-			}
-			var bDone = false;
-			var bWasRight = false; // the right value was in the field (the app may empty it later)
-			listen(oInput, "input", function () {
-				refresh(false);
-				if (String(InputCheck.valueOf(oInput) || "").trim()) {
-					bWasRight = isRight();
+			var aBefore = StepAction.snapshot(oFound);
+			var iLook = 0;
+			var fnLook = function () {
+				if (oInput) {
+					return;
 				}
-				if (sAdvanceEvent === "input" && isRight() && !bDone) {
-					bDone = true;
-					setTimeout(goOn, 400);
-				}
+				var iTries = 0;
+				clearInterval(iLook);
+				iLook = setInterval(function () {
+					var oField = StepAction.fieldAfterClick(oFound, aBefore);
+					if (oField || ++iTries > 30) {
+						clearInterval(iLook);
+					}
+					if (oField && !oInput) {
+						oInput = oField;
+						attach(false);
+					}
+				}, 100);
+			};
+			listen(oFound, "pointerdown", fnLook);
+			listen(oFound, "focusin", fnLook);
+			aCleanup.push(function () {
+				clearInterval(iLook);
 			});
-			if (sAdvanceEvent === "enter") {
-				// Listen on the window (capture) so this runs before the app's own key handling:
-				// SAP GUI for HTML handles Enter itself and may stop the event before it reaches
-				// the field.
-				var oWin = oInput.ownerDocument.defaultView || window;
-				listen(oWin, "keydown", function (oEvent) {
-					if (oEvent.key !== "Enter" || bDone || !(oEvent.target === oInput || oInput.contains(oEvent.target))) {
-						return;
-					}
-					if (isRight()) {
-						bDone = true;
-						refresh(false);
-						// let the app (e.g. SAP GUI) process Enter and open the next screen first
-						setTimeout(goOn, 300);
-					} else if (oStep.blockWrongValue !== false) {
-						oEvent.preventDefault();
-						oEvent.stopPropagation();
-						oEvent.stopImmediatePropagation();
-						refresh(true);
-						oBox.classList.remove("fioriGuideShake");
-						void oBox.offsetWidth; // restart the animation
-						oBox.classList.add("fioriGuideShake");
-					}
-				});
+			oLabel.textContent = oBundle.getText(sAdvanceEvent === "enter" ? "clickTypeThenEnter" : "clickTypeThis");
 
-				// Safety net when the Enter key is not seen (e.g. the app starts the transaction from
-				// a button, or reloads its page): the right value was in the field and then the
-				// screen changed (field gone, page replaced, or title / fields changed).
-				var fnScreen = function () {
-					try {
-						var oDoc = oInput.ownerDocument;
-						return oInput.isConnected && oDoc.defaultView
-							? oDoc.title + "|" + oDoc.querySelectorAll("input, textarea").length : "";
-					} catch (e) {
-						return ""; // the page is gone
+			function attach(bFocus) {
+				oLabel.textContent = oBundle.getText(sAdvanceEvent === "enter" ? "typeThenEnter" : "typeThis");
+
+				function isRight() {
+					return InputCheck.matches(InputCheck.valueOf(oInput), oStep.expectValue, oStep.tcode);
+				}
+				function refresh(bShowError) {
+					var bRight = isRight();
+					oBox.classList.toggle("fioriGuideExpectOk", bRight);
+					oBox.classList.toggle("fioriGuideExpectError", !bRight && !!bShowError);
+					oState.textContent = bRight ? "\u2713" : bShowError ? oBundle.getText("typeWrong", [sShown]) : "";
+				}
+				var bDone = false;
+				var bWasRight = false; // the right value was in the field (the app may empty it later)
+				var sLast = InputCheck.valueOf(oInput);
+				var fnChanged = function (oEvent) {
+					var sNow = InputCheck.valueOf(oInput);
+					if (oEvent && oEvent.type === "change" && sNow === sLast) {
+						return; // e.g. Enter fires "change": keep the "wrong value" hint
+					}
+					sLast = sNow;
+					refresh(false);
+					if (String(sLast || "").trim()) {
+						bWasRight = isRight();
+					}
+					if (sAdvanceEvent === "input" && isRight() && !bDone) {
+						bDone = true;
+						setTimeout(goOn, 400);
 					}
 				};
-				var sScreen = fnScreen();
-				var iWatch = setInterval(function () {
-					if (bDone) {
-						return;
+				listen(oInput, "input", fnChanged);
+				listen(oInput, "change", fnChanged);
+				// picking from a list (ComboBox, date picker, value help) sets the value without
+				// an input event
+				var iValueWatch = setInterval(function () {
+					if (!bDone && InputCheck.valueOf(oInput) !== sLast) {
+						fnChanged(null);
 					}
-					var sNow = fnScreen();
-					if (sNow && sNow === sScreen) {
-						// the GUI empties the field when it runs the transaction: keep what we saw
-						var sValue = String(InputCheck.valueOf(oInput) || "").trim();
-						if (sValue) {
-							bWasRight = isRight();
-						}
-						return;
-					}
-					if (bWasRight) {
-						bDone = true;
-						goOn();
-					} else {
-						sScreen = sNow; // a different screen, but not because of the value we asked for
-					}
-				}, 250);
+				}, 300);
 				aCleanup.push(function () {
-					clearInterval(iWatch);
+					clearInterval(iValueWatch);
 				});
-			}
-			refresh(false);
-			setTimeout(function () {
-				try {
-					oInput.focus({ preventScroll: true });
-				} catch (e) {
-					// element not focusable
+				if (sAdvanceEvent === "enter") {
+					// Listen on the window (capture) so this runs before the app's own key handling:
+					// SAP GUI for HTML handles Enter itself and may stop the event before it reaches
+					// the field.
+					var oWin = oInput.ownerDocument.defaultView || window;
+					listen(oWin, "keydown", function (oEvent) {
+						if (oEvent.key !== "Enter" || bDone || !(oEvent.target === oInput || oInput.contains(oEvent.target))) {
+							return;
+						}
+						if (isRight()) {
+							bDone = true;
+							refresh(false);
+							// let the app (e.g. SAP GUI) process Enter and open the next screen first
+							setTimeout(goOn, 300);
+						} else if (oStep.blockWrongValue !== false) {
+							oEvent.preventDefault();
+							oEvent.stopPropagation();
+							oEvent.stopImmediatePropagation();
+							refresh(true);
+							oBox.classList.remove("fioriGuideShake");
+							void oBox.offsetWidth; // restart the animation
+							oBox.classList.add("fioriGuideShake");
+						}
+					});
+
+					// Safety net when the Enter key is not seen (e.g. the app starts the transaction from
+					// a button, or reloads its page): the right value was in the field and then the
+					// screen changed (field gone, page replaced, or title / fields changed).
+					var fnScreen = function () {
+						try {
+							var oDoc = oInput.ownerDocument;
+							return oInput.isConnected && oDoc.defaultView
+								? oDoc.title + "|" + oDoc.querySelectorAll("input, textarea").length : "";
+						} catch (e) {
+							return ""; // the page is gone
+						}
+					};
+					var sScreen = fnScreen();
+					var iWatch = setInterval(function () {
+						if (bDone) {
+							return;
+						}
+						var sNow = fnScreen();
+						if (sNow && sNow === sScreen) {
+							// the GUI empties the field when it runs the transaction: keep what we saw
+							var sValue = String(InputCheck.valueOf(oInput) || "").trim();
+							if (sValue) {
+								bWasRight = isRight();
+							}
+							return;
+						}
+						if (bWasRight) {
+							bDone = true;
+							goOn();
+						} else {
+							sScreen = sNow; // a different screen, but not because of the value we asked for
+						}
+					}, 250);
+					aCleanup.push(function () {
+						clearInterval(iWatch);
+					});
 				}
-			}, 350);
+				refresh(false);
+				if (!bFocus) {
+					return; // the user clicked the field: it has the focus already
+				}
+				setTimeout(function () {
+					try {
+						oInput.focus({ preventScroll: true });
+					} catch (e) {
+						// element not focusable
+					}
+				}, 350);
+			}
 		}
 
 		/** Moves on by itself after oStep.autoNext seconds and shows a countdown in the popup. */
@@ -561,6 +626,10 @@ sap.ui.define([
 				if (!oTour.isActive() || oTour.getCurrentStep() !== oTour.getById(sStepId)) {
 					return;
 				}
+				if (bFill && needsClickFirst(oDom)) {
+					clickThenType(oDom);
+					return;
+				}
 				if (bFill) {
 					StepAction.fill(oDom, Text.resolve(oStep.fillValue));
 				}
@@ -570,13 +639,67 @@ sap.ui.define([
 				if (oStep.autoClick === true) {
 					StepAction.click(oDom);
 				}
+				done();
+			}, iDelay);
+
+			function done() {
 				oBox.classList.add("fioriGuideAutoDone");
 				oBox.textContent = oBundle.getText("autoDone");
 				if (bAuto) {
 					// let the app react first (open a dialog, load the next screen)
 					setTimeout(goOn, 400);
 				}
-			}, iDelay);
+			}
+
+			/** "Click, then type": asked by the step, or the target has no field to type into yet. */
+			function needsClickFirst(oEl) {
+				if (oStep.clickFirst === true) {
+					return true;
+				}
+				var oInput = InputCheck.inputOf(oEl);
+				return oStep.clickFirst !== false && !(oInput && StepAction.isEditable(oInput));
+			}
+
+			/**
+			 * Clicks the target, waits for the field the click opens or focuses (in place, in a
+			 * popover or dialog), types the value there and then does the step's Enter / click.
+			 */
+			function clickThenType(oEl) {
+				var aBefore = StepAction.snapshot(oEl);
+				StepAction.click(oEl);
+				var iStart = Date.now();
+				var iWait = typeof oStep.clickWait === "number" ? Math.max(oStep.clickWait, 0) : CLICK_WAIT_MS;
+				(function poll() {
+					if (!oTour.isActive() || oTour.getCurrentStep() !== oTour.getById(sStepId)) {
+						return;
+					}
+					// give the app a moment to open its editor before looking for the field
+					var oField = Date.now() - iStart >= Math.min(iWait, 150) ? StepAction.fieldAfterClick(oEl, aBefore) : null;
+					if (!oField && Date.now() - iStart < iWait + FIELD_TIMEOUT_MS) {
+						iTimer = setTimeout(poll, 100);
+						return;
+					}
+					iTimer = 0;
+					if (!oField) {
+						oBox.classList.add("fioriGuideAutoFailed");
+						oBox.textContent = oBundle.getText("autoNoField");
+						if (bAuto) {
+							setTimeout(goOn, 2500); // this step has no Next button: do not leave the user stuck
+						}
+						return; // the user can still type it and press Next
+					}
+					var sValue = Text.resolve(oStep.fillValue);
+					if (!StepAction.isUi5Field(oField) || oStep.typeKeys === true) {
+						StepAction.typeKeys(oField, sValue);
+					}
+					StepAction.fill(oField, sValue);
+					if (oStep.pressEnter === true) {
+						StepAction.pressEnter(oField);
+					}
+					// autoClick: the element was clicked already (first); the step just goes on
+					done();
+				})();
+			}
 			aCleanup.push(function () {
 				if (iTimer) {
 					clearTimeout(iTimer);
