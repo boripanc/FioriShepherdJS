@@ -231,8 +231,10 @@ sap.ui.define([
 		}
 		return this._oPlugin.getDatabaseIds().then(function (aIds) {
 			that._oModel.setProperty("/dbIds", aIds);
+			that._updateStatus();
 		}, function () {
 			that._oModel.setProperty("/dbIds", []);
+			that._updateStatus();
 		});
 	};
 
@@ -330,6 +332,8 @@ sap.ui.define([
 			start: oTour.start || "",
 			listed: oTour.listed,
 			version: oTour.version || 1,
+			// version this edit is based on: a draft's version was raised by one when it was first saved
+			baseVersion: oTour.isDraft || DraftStore.get(oTour.id) ? (Number(oTour.version) || 1) - 1 : Number(oTour.version) || 1,
 			modal: oTour.modal,
 			template: TourTemplate.isTemplate(oTour),
 			templateFields: TourTemplate.isTemplate(oTour) ? TourTemplate.fieldsOf(oTour) : [],
@@ -361,6 +365,7 @@ sap.ui.define([
 		this._oModel.setProperty("/dirty", false);
 		this._refreshStepStates();
 		this._showStep(-1);
+		this._updateStatus();
 	};
 
 	TourEditor.prototype._describeTarget = function (oTarget) {
@@ -398,7 +403,14 @@ sap.ui.define([
 			selectedKey: "{/selectedTourKey}",
 			items: { path: "/tours", template: new Item({ key: "{key}", text: "{text}" }), templateShareable: false },
 			change: function (oEvent) {
-				that._loadTour(oEvent.getParameter("selectedItem").getKey());
+				var sKey = oEvent.getParameter("selectedItem").getKey();
+				that._confirmLeave().then(function (bGo) {
+					if (bGo) {
+						that._loadTour(sKey);
+					} else {
+						oModel.setProperty("/selectedTourKey", that._oModel.getProperty("/tour/id") || NEW_TOUR_KEY);
+					}
+				});
 			}
 		});
 
@@ -606,10 +618,15 @@ sap.ui.define([
 							alignItems: "Center",
 							items: [
 								oTourSelect.setLayoutData(new FlexItemData({ growFactor: 1 })),
+								new Button("fioriGuideEditorOpenAny", { icon: "sap-icon://search", tooltip: this.t("editor.openAny"), type: "Transparent",
+									press: this._openAnyTour.bind(this) }),
 								new Button("fioriGuideEditorFromTemplate", { icon: "sap-icon://doc-attachment", text: this.t("editor.fromTemplate"),
 									tooltip: this.t("editor.fromTemplateTooltip"), type: "Transparent", press: this._openFromTemplate.bind(this) })
 							]
 						}),
+						// published / changed / draft: what users see right now
+						new MessageStrip("fioriGuideEditorStatus", { text: "{/status/text}", type: "{/status/type}", showIcon: true,
+							visible: "{= !!${/status/text} }" }).addStyleClass("sapUiTinyMarginTop sapUiTinyMarginBottom"),
 						new Label({ text: this.t("editor.tourTitle"), required: true }),
 						new Input("fioriGuideEditorTourTitle", { value: "{/tour/title}", valueLiveUpdate: true, placeholder: this.t("editor.tourTitlePlaceholder"), liveChange: this._markDirty.bind(this) }),
 						new CheckBox({ wrapping: true, text: this.t("editor.autoStart"), selected: "{/tour/autoStart}", select: this._markDirty.bind(this) }),
@@ -687,8 +704,73 @@ sap.ui.define([
 	/* ---------------------------------------------------------------------- */
 
 	TourEditor.prototype._markDirty = function () {
+		var bWasDirty = this._oModel.getProperty("/dirty");
 		this._oModel.setProperty("/dirty", true);
 		this._syncTemplateFields();
+		if (!bWasDirty) {
+			this._updateStatus();
+		}
+	};
+
+	/**
+	 * The line under the tour list: is the tour published, and do users see the version in
+	 * the editor or the published one.
+	 */
+	TourEditor.prototype._tourState = function () {
+		var oTour = this._oModel.getProperty("/tour");
+		var sId = oTour && oTour.id;
+		var bDb = !!this._oModel.getProperty("/dbEnabled");
+		var bPublished = !!sId && (this._oModel.getProperty("/dbIds") || []).indexOf(sId) >= 0;
+		var bDraft = !!sId && !!DraftStore.get(sId);
+		var bDirty = !!this._oModel.getProperty("/dirty");
+		if (!oTour || (!sId && !bDirty)) {
+			return "";
+		}
+		if (bPublished) {
+			return bDraft || bDirty ? "changed" : "published";
+		}
+		if (!bDb) {
+			return bDraft ? "draftFile" : "";
+		}
+		return bDraft || bDirty ? "draft" : "file";
+	};
+
+	TourEditor.prototype._updateStatus = function () {
+		var oTour = this._oModel.getProperty("/tour");
+		var sState = this._tourState();
+		if (!sState) {
+			this._oModel.setProperty("/status", { text: "", type: "None", state: "" });
+			return;
+		}
+		var sText = this.t("editor.status." + sState);
+		if (oTour.template && (sState === "published" || sState === "changed")) {
+			sText += " " + this.t("editor.status.templateNote");
+		}
+		if (oTour.fromTemplate) {
+			sText += " " + this.t("editor.status.fromTemplate", [oTour.fromTemplate]);
+		}
+		this._oModel.setProperty("/status", {
+			text: sText,
+			type: sState === "published" ? "Success" : sState === "changed" ? "Warning" : "Information",
+			state: sState
+		});
+	};
+
+	/** Resolves true when there are no unsaved changes or the author wants to drop them. */
+	TourEditor.prototype._confirmLeave = function () {
+		var that = this;
+		if (!this._oModel.getProperty("/dirty")) {
+			return Promise.resolve(true);
+		}
+		return new Promise(function (resolve) {
+			MessageBox.confirm(that.t("editor.unsavedConfirm"), {
+				actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
+				emphasizedAction: MessageBox.Action.CANCEL,
+				onClose: function (sAction) {
+					resolve(sAction === MessageBox.Action.OK);
+				}
+			});
+		});
 	};
 
 	/** Keeps the template's key list in line with the {{keys}} the steps use. */
@@ -1139,6 +1221,7 @@ sap.ui.define([
 			return Promise.resolve();
 		}
 		var sId = this._oModel.getProperty("/tour/id");
+		var iBase = Number(this._oModel.getProperty("/tour/baseVersion")) || 0;
 		var pDef = this._oModel.getProperty("/dirty") || !sId ? this._save() : Promise.resolve(this._toDefinition());
 		var oDef;
 		return pDef.then(function (oSaved) {
@@ -1146,6 +1229,21 @@ sap.ui.define([
 				throw new Error("cancelled");
 			}
 			oDef = oSaved;
+			that._oPage.setBusy(true);
+			return that._oPlugin.getPublishedEntry(oDef.id).catch(function () {
+				return null;
+			});
+		}).then(function (oLive) {
+			that._oPage.setBusy(false);
+			var iLive = oLive ? Number(oLive.version) || 1 : 0;
+			// users only see a changed guide again when its version goes up
+			if (iLive && oDef.version <= iLive) {
+				oDef = Object.assign({}, oDef, { version: iLive + 1 });
+			}
+			if (oLive && iLive > iBase && sId) {
+				return that._confirmOverwrite(oLive);
+			}
+		}).then(function () {
 			return that._ensurePublishKey();
 		}).then(function () {
 			that._oPage.setBusy(true);
@@ -1164,6 +1262,26 @@ sap.ui.define([
 				return;
 			}
 			that._showDatabaseError(oError);
+		});
+	};
+
+	/** Someone published the guide after this edit started: publish over it? */
+	TourEditor.prototype._confirmOverwrite = function (oLive) {
+		var that = this;
+		var sWhen = oLive.updatedAt ? new Date(oLive.updatedAt).toLocaleString() : "";
+		var sWho = oLive.updatedBy || "";
+		return new Promise(function (resolve, reject) {
+			MessageBox.warning(that.t("editor.newerPublished", [oLive.version || "", sWho || "-", sWhen || "-"]), {
+				actions: [that.t("editor.publishAnyway"), MessageBox.Action.CANCEL],
+				emphasizedAction: MessageBox.Action.CANCEL,
+				onClose: function (sAction) {
+					if (sAction === MessageBox.Action.CANCEL || !sAction) {
+						reject(new Error("cancelled"));
+					} else {
+						resolve();
+					}
+				}
+			});
 		});
 	};
 
@@ -1202,9 +1320,21 @@ sap.ui.define([
 		DraftStore.remove(sId);
 		this._oModel.setProperty("/dirty", false);
 		this._oPlugin.onDraftsChanged().then(function () {
-			return that.refreshContext();
-		}).then(function () {
-			MessageToast.show(that.t("editor.discarded"));
+			return that._oPlugin.loadTourById(sId).then(function (oTour) {
+				return !!oTour;
+			}, function () {
+				return false;
+			});
+		}).then(function (bStillThere) {
+			if (!bStillThere) {
+				return that.refreshContext().then(function () {
+					MessageToast.show(that.t("editor.discarded"));
+				});
+			}
+			// a published (or deployed) guide: show the version users have
+			return that._openTour(sId).then(function () {
+				MessageToast.show(that.t("editor.discardedBack"));
+			});
 		});
 	};
 
@@ -1455,6 +1585,95 @@ sap.ui.define([
 			MessageToast.show(iPublished && !iDrafts ? that.t("editor.importedDb", [iPublished])
 				: iPublished ? that.t("editor.importedMixed", [iPublished, iDrafts])
 					: that.t("editor.importedDrafts", [iDrafts]), { duration: 4000 });
+		});
+	};
+
+	/** Loads a guide into the editor, also one of another app, and selects it in the list. */
+	TourEditor.prototype._openTour = function (sId) {
+		var that = this;
+		return this._oPlugin.loadTourById(sId).then(function (oTour) {
+			var aItems = (that._oModel.getProperty("/tours") || []).slice();
+			if (!aItems.some(function (oItem) {
+				return oItem.key === sId;
+			})) {
+				aItems = aItems.concat(that._tourItems([oTour]).slice(1));
+				that._oModel.setProperty("/tours", aItems);
+			}
+			that._setTour(that._editorTour(oTour));
+			that._oModel.setProperty("/selectedTourKey", sId);
+			return that._updateDatabaseIds();
+		});
+	};
+
+	/** "Open guide": every guide (published, deployed, drafts, templates), whatever app it is for. */
+	TourEditor.prototype._openAnyTour = function () {
+		var that = this;
+		return this._confirmLeave().then(function (bGo) {
+			if (!bGo) {
+				return null;
+			}
+			that._oPage.setBusy(true);
+			return Promise.all([that._oPlugin.getAllTours(), that._updateDatabaseIds()]).then(function (aResults) {
+				that._oPage.setBusy(false);
+				return that._showOpenDialog(aResults[0]);
+			}, function (oError) {
+				that._oPage.setBusy(false);
+				that._showDatabaseError(oError);
+			});
+		});
+	};
+
+	TourEditor.prototype._showOpenDialog = function (aTours) {
+		var that = this;
+		var aDbIds = this._oModel.getProperty("/dbIds") || [];
+		var aItems = aTours.map(function (oTour) {
+			var bPublished = aDbIds.indexOf(oTour.id) >= 0;
+			var bDraft = !!DraftStore.get(oTour.id);
+			var sState = bPublished ? (bDraft ? "changed" : "published") : bDraft ? "draft" : "file";
+			return {
+				id: oTour.id,
+				title: (Text.resolve(oTour.title) || oTour.id) + (TourTemplate.isTemplate(oTour) ? " " + that.t("editor.templateSuffix") : ""),
+				info: that.t("editor.openState." + sState),
+				infoState: sState === "changed" ? "Warning" : sState === "published" ? "Success" : "None",
+				where: AppMatch.labelOf(oTour)
+			};
+		}).sort(function (a, b) {
+			return a.title.localeCompare(b.title);
+		});
+		return new Promise(function (resolve) {
+			sap.ui.require(["sap/m/SelectDialog", "sap/m/StandardListItem", "sap/ui/model/Filter", "sap/ui/model/FilterOperator"],
+				function (SelectDialog, StandardListItem, Filter, FilterOperator) {
+					var oDialog = new SelectDialog("fioriGuideEditorOpenDialog", {
+						title: that.t("editor.openAny"),
+						noDataText: that.t("editor.openNone"),
+						items: {
+							path: "/items",
+							template: new StandardListItem({ title: "{title}", description: "{where}", info: "{info}",
+								infoState: "{infoState}" })
+						},
+						search: function (oEvent) {
+							var sValue = oEvent.getParameter("value");
+							oEvent.getSource().getBinding("items").filter(sValue ? [new Filter({
+								filters: [new Filter("title", FilterOperator.Contains, sValue), new Filter("where", FilterOperator.Contains, sValue),
+									new Filter("id", FilterOperator.Contains, sValue)],
+								and: false
+							})] : []);
+						},
+						confirm: function (oEvent) {
+							var oItem = oEvent.getParameter("selectedItem");
+							var sId = oItem && oItem.getBindingContext().getProperty("id");
+							oDialog.destroy();
+							resolve(sId ? that._openTour(sId) : null);
+						},
+						cancel: function () {
+							oDialog.destroy();
+							resolve(null);
+						}
+					});
+					oDialog.setModel(new JSONModel({ items: aItems }));
+					oDialog.addStyleClass("sapUiSizeCompact");
+					oDialog.open();
+				});
 		});
 	};
 

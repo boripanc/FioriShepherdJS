@@ -600,6 +600,21 @@ sap.ui.define([
 				getToursForContext: function () {
 					return that._oRegistry.findTours(this.getContext());
 				},
+				/** Every guide and template (catalog file, database, drafts), whatever app it is for. */
+				getAllTours: function () {
+					return that._oRegistry.loadAll();
+				},
+				/** The guide as it is in the tour database right now (no cache), or null. */
+				getPublishedEntry: function (sId) {
+					if (!that._oStore.isEnabled()) {
+						return Promise.resolve(null);
+					}
+					return that._oStore.list().then(function (aTours) {
+						return aTours.filter(function (oTour) {
+							return oTour.id === sId;
+						})[0] || null;
+					});
+				},
 				/** Every tour template (catalog file, database, drafts), whatever app it is for. */
 				getTemplates: function () {
 					return that._oRegistry.loadAll().then(function (aTours) {

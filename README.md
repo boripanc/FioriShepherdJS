@@ -301,6 +301,13 @@ npm test
    then opens the new guide in the editor with the values filled in; check it, then **Save draft** or **Publish**.
    The new guide gets its own id, so the template and earlier guides made from it stay as they are.
 
+10. **Editing a published guide**: open it from the tour list, or with the search button next to it (**Open any guide**:
+   every guide and template, also those of other apps). A line under the list says what users see: *Published* (this
+   version), *Changed, not published* (your draft; users keep the published version until you press **Publish**), or
+   *Draft*. **Discard draft** goes back to the published version. If someone published the guide after you started
+   changing it, Publish tells you who and when and asks before replacing it; a published change always gets a higher
+   `version`, so users see it again. The editor asks before you leave a guide with unsaved changes.
+
 Who gets the editor: by default every user. Set `editorUsers` to a comma-separated list of SAP user IDs (case does not
 matter) to show it only to them. `enableEditor` can turn it off (`false`) or bring back the old URL switch (`"url"`:
 only with `?fiori-guide-editor=true` before the `#`).
@@ -673,6 +680,7 @@ scripts/editor-journey-test.mjs  Playwright test of recording a tour across apps
 scripts/gui-strict-test.mjs Playwright test of a T-code step against a stricter SAP GUI mock
 scripts/sales-order-test.mjs Playwright test that plays the VA01 sales order tour on the SAP GUI mock
 scripts/template-test.mjs   Playwright test of tour templates (Make key, From template, hidden from users)
+scripts/edit-published-test.mjs Playwright test of editing and re-publishing published guides
 ```
 
 ## ShepherdJS version and license
