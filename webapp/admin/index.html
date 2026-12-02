@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Guide manager</title>
+	<link rel="stylesheet" href="admin.css">
+	<script>
+		// SAPUI5 from the ABAP server when this page is served from the BSP application,
+		// otherwise from the dev server (ui5 serve). ?sap-ui-src=<url> overrides it.
+		(function () {
+			var sPath = window.location.pathname;
+			var aAbap = sPath.match(/^(.*?)\/sap\/bc\/ui5_ui5\//);
+			var sSrc = new URLSearchParams(window.location.search).get("sap-ui-src")
+				|| (aAbap ? aAbap[1] + "/sap/public/bc/ui5_ui5/resources/sap-ui-core.js" : "../resources/sap-ui-core.js");
+			// written into the page (not appended) so the core can load the rest synchronously
+			document.write('<script id="sap-ui-bootstrap" src="' + sSrc.replace(/"/g, "&quot;") + '"'
+				+ ' data-sap-ui-libs="sap.m" data-sap-ui-theme="sap_horizon" data-sap-ui-compat-version="edge"'
+				+ ' data-sap-ui-async="true" data-sap-ui-resource-roots=\'{"fiori.shepherd.guide": "../"}\''
+				+ ' data-sap-ui-on-init="module:fiori/shepherd/guide/admin/main"><\/script>');
+		})();
+	</script>
+</head>
+<body class="sapUiBody" id="content"></body>
+</html>

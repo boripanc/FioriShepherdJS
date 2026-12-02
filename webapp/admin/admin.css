@@ -1,0 +1,33 @@
+/* Guide manager (admin client) */
+html, body { height: 100%; margin: 0; }
+.gmMuted { color: var(--sapContent_LabelColor, #556b82); font-size: 0.8125rem; }
+.gmMono, .gmMono textarea, .gmMono input { font-family: "72Mono", Consolas, "Courier New", monospace; font-size: 0.8125rem; }
+.gmHint { color: var(--sapContent_LabelColor, #556b82); font-size: 0.75rem; margin-top: 0.125rem; }
+.gmField { margin-bottom: 0.75rem; width: 100%; }
+.gmNarrow { max-width: 40rem; }
+.gmFilter { box-sizing: border-box; width: calc(100% - 1rem) !important; }
+.gmFlow { width: 100%; gap: 1rem; padding: 0 0.5rem; box-sizing: border-box; }
+.gmFlowList { border: 1px solid var(--sapList_BorderColor, #e5e5e5); border-radius: 0.5rem; overflow: hidden; }
+.gmStepForm { border: 1px solid var(--sapList_BorderColor, #e5e5e5); border-radius: 0.5rem; }
+.gmStepItem { padding: 0.5rem 0.75rem; width: 100%; box-sizing: border-box; }
+.gmStepNo {
+	display: inline-flex; align-items: center; justify-content: center; flex: none;
+	width: 1.75rem; height: 1.75rem; border-radius: 50%; margin-right: 0.75rem;
+	background: var(--sapButton_Emphasized_Background, #0070f2); color: var(--sapButton_Emphasized_TextColor, #fff);
+	font-weight: bold; font-size: 0.8125rem; text-align: center; line-height: 1.75rem !important;
+}
+.gmStepNo .sapMTextLineClamp, .gmStepNo span { line-height: 1.75rem; }
+.gmStepTitle { font-weight: bold; }
+.gmStepDoes { font-size: 0.875rem; }
+.gmAppChange { margin: 0 0 0.375rem 0; }
+.gmJson textarea { min-height: 28rem; }
+/* wider list than the SplitApp default (320px) */
+@media (min-width: 64rem) {
+	.gmApp .sapMSplitContainerMaster { width: 27rem; }
+	.gmApp.sapMSplitContainerStretchCompress .sapMSplitContainerDetail { margin-left: 27rem; }
+}
+.sapMText.gmStepNo {
+	display: inline-block !important; flex: none; width: 1.75rem; min-width: 1.75rem; height: 1.75rem;
+	text-align: center !important; line-height: 1.75rem !important; color: var(--sapButton_Emphasized_TextColor, #fff) !important;
+	white-space: nowrap !important;
+}
