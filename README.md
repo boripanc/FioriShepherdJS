@@ -300,6 +300,9 @@ npm test
    **From template** (next to the tour list) asks for the template, an optional new title and a value for every key,
    then opens the new guide in the editor with the values filled in; check it, then **Save draft** or **Publish**.
    The new guide gets its own id, so the template and earlier guides made from it stay as they are.
+   Example: [`examples/sales-order-template.json`](examples/sales-order-template.json), a VA01 sales order template
+   whose guide types order type, sales area, customer, PO number, material and quantity for the user. **Import** it
+   (choose the file or paste its JSON), then **From template**.
 
 10. **Editing a published guide**: open it from the tour list, or with the search button next to it (**Open any guide**:
    every guide and template, also those of other apps). A line under the list says what users see: *Published* (this

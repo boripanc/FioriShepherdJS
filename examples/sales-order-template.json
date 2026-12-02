@@ -1,0 +1,173 @@
+{
+	"$comment": "Example tour template (sales order VA01 in SAP GUI for HTML). Import it in the tour editor (Import), then use From template to make a guide per customer: every {{key}} is replaced by the value you type. The guide types the values into the fields for the user. Field selectors are the same as in webapp/test/tours/sales-order-gui.json; re-pick a field in the editor if it is not highlighted on your system.",
+	"id": "sales-order-template",
+	"title": "Create a sales order for {{customer_name}}",
+	"intent": "Shell-startGUI",
+	"start": "#Shell-startGUI?sap-ui2-tcode=VA01",
+	"autoStart": false,
+	"version": 1,
+	"template": true,
+	"templateFields": [
+		{
+			"key": "customer_name",
+			"label": "Customer name (for titles and texts)",
+			"default": "Domestic Customer US 1"
+		},
+		{
+			"key": "order_type",
+			"label": "Order type",
+			"default": "OR"
+		},
+		{
+			"key": "sales_org",
+			"label": "Sales organization",
+			"default": "1710"
+		},
+		{
+			"key": "dist_channel",
+			"label": "Distribution channel",
+			"default": "10"
+		},
+		{
+			"key": "division",
+			"label": "Division",
+			"default": "00"
+		},
+		{
+			"key": "customer",
+			"label": "Sold-to party (customer number)",
+			"default": "17100001"
+		},
+		{
+			"key": "po_number",
+			"label": "Customer reference (PO number)",
+			"default": "PO-4711"
+		},
+		{
+			"key": "material",
+			"label": "Material",
+			"default": "TG11"
+		},
+		{
+			"key": "quantity",
+			"label": "Order quantity",
+			"default": "1"
+		}
+	],
+	"steps": [
+		{
+			"id": "welcome",
+			"title": "Sales order for {{customer_name}}",
+			"text": "<p>This guide creates a standard sales order for <b>{{customer_name}}</b> with VA01. It fills in the values for you:</p><ul><li>Order type <b>{{order_type}}</b>, sales area <b>{{sales_org}}</b> / <b>{{dist_channel}}</b> / <b>{{division}}</b></li><li>Customer <b>{{customer}}</b>, reference <b>{{po_number}}</b></li><li>Material <b>{{material}}</b>, quantity <b>{{quantity}}</b></li></ul><p>You check each value and save the order.</p>"
+		},
+		{
+			"id": "order-type",
+			"title": "Order type",
+			"text": "The guide enters the order type <b>{{order_type}}</b>.",
+			"target": {
+				"frame": true,
+				"selector": "[title='Sales Document Type' i], [title='Order Type' i]"
+			},
+			"position": "right",
+			"waitFor": 8000,
+			"fillValue": "{{order_type}}"
+		},
+		{
+			"id": "sales-org",
+			"title": "Sales organization",
+			"text": "The guide enters the sales organization <b>{{sales_org}}</b>.",
+			"target": {
+				"frame": true,
+				"selector": "[title='Sales Organization' i], [title='Sales Org.' i]"
+			},
+			"position": "right",
+			"fillValue": "{{sales_org}}"
+		},
+		{
+			"id": "dist-channel",
+			"title": "Distribution channel",
+			"text": "The guide enters the distribution channel <b>{{dist_channel}}</b>.",
+			"target": {
+				"frame": true,
+				"selector": "[title='Distribution Channel' i], [title='Distr. Channel' i]"
+			},
+			"position": "right",
+			"fillValue": "{{dist_channel}}"
+		},
+		{
+			"id": "division",
+			"title": "Division",
+			"text": "The guide enters the division <b>{{division}}</b> and presses Enter to open the order.",
+			"target": {
+				"frame": true,
+				"selector": "[title='Division' i]"
+			},
+			"position": "right",
+			"fillValue": "{{division}}",
+			"pressEnter": true
+		},
+		{
+			"id": "sold-to",
+			"title": "Sold-to party",
+			"text": "The guide enters the sold-to party <b>{{customer}}</b> ({{customer_name}}).",
+			"target": {
+				"frame": true,
+				"selector": "[title='Sold-To Party' i], [title='Sold-to party number' i], [title='Customer number of sold-to party' i]"
+			},
+			"position": "right",
+			"waitFor": 10000,
+			"fillValue": "{{customer}}"
+		},
+		{
+			"id": "cust-ref",
+			"title": "Customer reference",
+			"text": "The guide enters the customer reference <b>{{po_number}}</b>, the customer's purchase order number.",
+			"target": {
+				"frame": true,
+				"selector": "[title='Customer Reference' i], [title='Cust. Reference' i], [title^='Customer purchase order number' i], [title='Purchase order no.' i]"
+			},
+			"position": "right",
+			"fillValue": "{{po_number}}"
+		},
+		{
+			"id": "material",
+			"title": "Material",
+			"text": "The guide enters the material <b>{{material}}</b> in the first item row.",
+			"target": {
+				"frame": true,
+				"selector": "[title='Material' i], [title='Material Number' i], [title='Material entered' i]"
+			},
+			"position": "top",
+			"fillValue": "{{material}}"
+		},
+		{
+			"id": "quantity",
+			"title": "Order quantity",
+			"text": "The guide enters the quantity <b>{{quantity}}</b> and presses Enter, so SAP fills in price and availability.",
+			"target": {
+				"frame": true,
+				"selector": "[title='Order Quantity' i], [title^='Cumulative Order Quantity' i], [title='Order Qty' i]"
+			},
+			"position": "top",
+			"fillValue": "{{quantity}}",
+			"pressEnter": true
+		},
+		{
+			"id": "save",
+			"title": "Save the order",
+			"text": "When everything is right, click <b>Save</b> (or press <b>Ctrl+S</b>).",
+			"target": {
+				"frame": true,
+				"selector": "[id$='::btn[11]'], [title^='Save' i]"
+			},
+			"position": "bottom",
+			"advanceOn": "click",
+			"showNext": true
+		},
+		{
+			"id": "done",
+			"title": "Order created",
+			"text": "<p>The status bar shows <i>Standard Order ... has been saved</i> with the new order number for {{customer_name}}.</p><p>To change or display the order later, use <b>VA02</b> or <b>VA03</b>.</p>"
+		}
+	]
+}
