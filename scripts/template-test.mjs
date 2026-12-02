@@ -3,7 +3,7 @@
 // Start the dev server first (npm run serve), then: node scripts/template-test.mjs
 import { toggleEditor } from "./editor-menu.mjs";
 import { createRequire } from "node:module";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -199,6 +199,43 @@ try {
 	const sSearch = await page.evaluate(() => document.querySelector("[id$='--searchField'] input").value);
 	check(sSearch === "Blue Sky Ltd", `The guide typed the filled-in value (${sSearch})`);
 	await shot("5-runs");
+
+	// 9. the example template in examples/ imports and makes a guide
+	await page.keyboard.press("Escape"); // ends the running guide
+	await page.waitForTimeout(800);
+	await toggleEditor(page);
+	await page.waitForSelector("#fioriGuideEditor .sapMPage", { timeout: 20000 });
+	await page.evaluate(() => sap.ui.getCore().byId("fioriGuideEditorImport").firePress());
+	await page.waitForSelector("#fioriGuideEditorImportDialog", { timeout: 10000 });
+	await page.waitForTimeout(300);
+	const sExample = readFileSync(new URL("../examples/sales-order-template.json", import.meta.url), "utf8");
+	await page.evaluate((t) => sap.ui.getCore().byId("fioriGuideEditorImportDialog").getModel().setProperty("/publish", false), null);
+	await page.fill("#fioriGuideEditorImportText textarea", sExample);
+	await page.waitForTimeout(400);
+	await page.click("#fioriGuideEditorImportOk");
+	await page.waitForTimeout(1500);
+	check((await drafts())["sales-order-template"]?.template === true, "The example template imports as a template");
+	await page.evaluate(() => sap.ui.getCore().byId("fioriGuideEditorFromTemplate").firePress());
+	await page.waitForSelector("#fioriGuideEditorTemplateDialog", { timeout: 10000 });
+	await page.waitForTimeout(500);
+	await page.evaluate(() => {
+		const oSelect = sap.ui.getCore().byId("fioriGuideEditorTemplateSelect");
+		oSelect.setSelectedKey("sales-order-template");
+		oSelect.fireChange({ selectedItem: oSelect.getSelectedItem() });
+	});
+	await page.waitForTimeout(800);
+	const iKeys = await page.locator("[id^='fioriGuideEditorTemplateValue-'][id$='-inner']").count();
+	check(iKeys === 9, `The example template asks for 9 values (${iKeys})`);
+	await page.fill("#fioriGuideEditorTemplateValue-customer_name-inner", "Siam Trading Co.");
+	await page.fill("#fioriGuideEditorTemplateValue-customer-inner", "17100042");
+	await page.fill("#fioriGuideEditorTemplateValue-material-inner", "MAT-77");
+	await shot("6-example-template");
+	await page.click("#fioriGuideEditorTemplateCreate");
+	await page.waitForTimeout(800);
+	const aValues = await editorModel("/tour/steps");
+	check((await editorModel("/tour/title")) === "Create a sales order for Siam Trading Co."
+		&& aValues.some((st) => st.value === "17100042") && aValues.some((st) => st.value === "MAT-77") && aValues.some((st) => st.value === "OR")
+		&& !JSON.stringify(aValues).includes("{{"), "Guide from the example template has every key filled in");
 } catch (e) {
 	check(false, "Unexpected error: " + e.message);
 	await page.screenshot({ path: `${SHOTS}/error.png` });

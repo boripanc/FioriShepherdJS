@@ -54,8 +54,8 @@ sap.ui.define([], function () {
 	function keysOf(oTour) {
 		var aKeys = [];
 		var oCopy = Object.assign({}, oTour);
-		TEMPLATE_ONLY.forEach(function (k) {
-			delete oCopy[k];
+		TEMPLATE_ONLY.concat(["$comment"]).forEach(function (k) {
+			delete oCopy[k]; // a comment may explain keys without being one
 		});
 		walk(oCopy, function (s) {
 			keysInString(s, aKeys);
