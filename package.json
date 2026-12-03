@@ -9,7 +9,9 @@
     "start": "ui5 serve --open test/flpSandbox.html",
     "serve": "ui5 serve",
     "build": "npm run build:shepherd && ui5 build --clean-dest && node scripts/ascii-dist.mjs",
-    "test": "node scripts/smoke-test.mjs && node scripts/editor-test.mjs && node scripts/journey-test.mjs && node scripts/editor-journey-test.mjs && node scripts/gui-strict-test.mjs && node scripts/action-test.mjs && node scripts/database-test.mjs && node scripts/start-anywhere-test.mjs && node scripts/editor-access-test.mjs && node scripts/sales-order-test.mjs && node scripts/follow-user-test.mjs && node scripts/stop-tour-test.mjs && node scripts/auto-next-test.mjs && node scripts/import-test.mjs && node scripts/click-input-test.mjs && node scripts/template-test.mjs && node scripts/edit-published-test.mjs && node scripts/admin-test.mjs && node scripts/conditions-test.mjs"
+    "test": "node scripts/smoke-test.mjs && node scripts/editor-test.mjs && node scripts/journey-test.mjs && node scripts/editor-journey-test.mjs && node scripts/gui-strict-test.mjs && node scripts/action-test.mjs && node scripts/database-test.mjs && node scripts/start-anywhere-test.mjs && node scripts/editor-access-test.mjs && node scripts/sales-order-test.mjs && node scripts/follow-user-test.mjs && node scripts/stop-tour-test.mjs && node scripts/auto-next-test.mjs && node scripts/import-test.mjs && node scripts/click-input-test.mjs && node scripts/template-test.mjs && node scripts/edit-published-test.mjs && npm run build:manager && node scripts/admin-test.mjs && node scripts/conditions-test.mjs",
+    "build:manager": "node scripts/build-manager.mjs",
+    "serve:manager": "node scripts/build-manager.mjs --copy && cd manager && npx ui5 serve --port 8081"
   },
   "devDependencies": {
     "@ui5/cli": "^4.0.0",

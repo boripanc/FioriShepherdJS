@@ -6,7 +6,7 @@
  * toStep() starts from the original step, so fields the form does not show (classes,
  * canClickTarget, actionDelay, typeKeys, clickWait, ...) are kept as they are.
  */
-sap.ui.define(["../lib/Text"], function (Text) {
+sap.ui.define(["./lib/Text"], function (Text) {
 	"use strict";
 
 	// fields that are rebuilt from the form on every change

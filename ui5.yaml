@@ -22,8 +22,6 @@ builder:
       - "fiori/shepherd/guide/test/**"
       # the tour editor is loaded only when an author opens it
       - "fiori/shepherd/guide/lib/editor/**"
-      # the guide manager is a page of its own (admin/index.html)
-      - "fiori/shepherd/guide/admin/"
   resources:
     excludes:
       - "/test/**"
