@@ -9,12 +9,13 @@
  *   condTarget the field / element ("field", "element", "noElement"), condTargetLabel its name
  *   condRoute  regular expression on the URL hash ("route")
  *   condUsers  SAP user IDs, comma-separated ("user")
+ *   condErrText part of the error message ("error", "noError"); condTarget: only that field
  *   condJson   the condition as JSON, for conditions the simple form can't show ("custom")
  */
 sap.ui.define([], function () {
 	"use strict";
 
-	var KINDS = ["always", "step", "field", "element", "noElement", "route", "user", "custom"];
+	var KINDS = ["always", "step", "field", "element", "noElement", "error", "noError", "route", "user", "custom"];
 
 	function str(v) {
 		return v === undefined || v === null ? "" : String(v);
@@ -39,7 +40,7 @@ sap.ui.define([], function () {
 
 	function empty() {
 		return { condKind: "always", condStep: "", condValue: "", condNot: false, condTarget: null, condTargetLabel: "",
-			condRoute: "", condUsers: "", condJson: "", condError: false };
+			condRoute: "", condUsers: "", condErrText: "", condJson: "", condError: false };
 	}
 
 	/** Only these keys fit the simple form (besides the kind's own keys). */
@@ -75,6 +76,12 @@ sap.ui.define([], function () {
 			if (o.element !== undefined && onlyKeys(o, ["element", "not", "wait"])) {
 				return Object.assign(oForm, { condKind: o.not === true ? "noElement" : "element", condTarget: o.element,
 					condTargetLabel: fnLabel ? fnLabel(o.element) : "" });
+			}
+			if (o.error !== undefined && o.error !== false && o.error !== null && onlyKeys(o, ["error", "text", "not", "wait"])
+				&& (o.text === undefined || typeof o.text === "string")) {
+				var vErrTarget = o.error === true ? null : o.error;
+				return Object.assign(oForm, { condKind: o.not === true ? "noError" : "error", condTarget: vErrTarget,
+					condTargetLabel: vErrTarget && fnLabel ? fnLabel(vErrTarget) : "", condErrText: str(o.text) });
 			}
 			if (typeof o.route === "string" && onlyKeys(o, ["route"])) {
 				return Object.assign(oForm, { condKind: "route", condRoute: o.route });
@@ -135,6 +142,16 @@ sap.ui.define([], function () {
 				return oForm.condTarget ? { element: oForm.condTarget } : undefined;
 			case "noElement":
 				return oForm.condTarget ? { element: oForm.condTarget, not: true } : undefined;
+			case "error":
+			case "noError":
+				var oError = { error: oForm.condTarget || true };
+				if (str(oForm.condErrText).trim()) {
+					oError.text = str(oForm.condErrText).trim();
+				}
+				if (oForm.condKind === "noError") {
+					oError.not = true;
+				}
+				return oError;
 			case "route":
 				return str(oForm.condRoute).trim() ? { route: str(oForm.condRoute).trim() } : undefined;
 			case "user":

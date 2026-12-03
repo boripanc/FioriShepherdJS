@@ -84,7 +84,8 @@
 		} else if (!code && current === "VA01") {
 			show("overview"); // Enter on the initial screen opens the order
 		} else if (code) {
-			document.getElementById("wnd[0]/sbar").textContent = "Transaction " + code + " does not exist";
+			// like SAP GUI for HTML: the message type shows as an icon with a title
+			document.getElementById("wnd[0]/sbar").innerHTML = '<span class="lsMessageBar__icon" title="Error">&#9888;</span> Transaction ' + code + ' does not exist';
 		}
 	}
 	if (strict) {
