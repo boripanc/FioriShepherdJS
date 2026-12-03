@@ -339,24 +339,37 @@ What it does:
   **Discard draft**, **Delete draft**, **Duplicate**, **Export** / **Export all**, **Import**, **From template**, and
   **Open in Launchpad** (when `flpUrl` is set).
 
-### Build and host it
+### Start it with npm
+
+On the server (Node.js 18 or newer), unzip the manager (`fiori-guide-manager-app.zip` from the project's `deploy/`
+folder, or `manager/dist` after a build) and start it:
 
 ```bash
-npm ci
-npm run build:manager          # manager/dist: the app plus the OpenUI5 runtime it needs (about 60 MB, no CDN needed)
+npm start                                   # http://<server>:8080/
+PORT=3000 TOURS_API_URL=https://n8n.example.com/webhook/fiori-guide \
+  FLP_URL=https://s4dev.example.com/sap/bc/ui2/flp npm start
 ```
 
-Copy the content of `manager/dist` to the web server (or use the zip from the project's `deploy/` folder) and edit
-`config.json` there:
+It has no dependencies, so no `npm install` is needed. From the repository: `npm run start:manager` (or `npm start` in
+`manager/`) builds the app on the first run, then starts it. Keep it running with your usual tool (systemd, pm2, a
+Windows service, or the container below).
 
-| Key | Example | Meaning |
+| Environment variable | `config.json` key | Meaning |
 |---|---|---|
-| `toursApiUrl` | `https://n8n.example.com/webhook/fiori-guide` | The tour database (same value as the plugin's `toursApiUrl`). |
-| `flpUrl` | `https://s4dev.example.com/sap/bc/ui2/flp` | Your Launchpad, for **Open in Launchpad**. Empty hides the button. |
-| `toursUrl` | `https://s4dev.example.com/sap/bc/ui5_ui5/sap/zfiori_guide/tours/` | Optional: also list a deployed `index.json` (read only). That server must allow CORS from the manager's host. |
+| `PORT` | | Port (default `8080`). `HOST` sets the address (default all interfaces). |
+| `TOURS_API_URL` | `toursApiUrl` | The tour database, e.g. `https://n8n.example.com/webhook/fiori-guide` (same value as the plugin's `toursApiUrl`). |
+| `FLP_URL` | `flpUrl` | Your Launchpad, e.g. `https://s4dev.example.com/sap/bc/ui2/flp`, for **Open in Launchpad**. Empty hides the button. |
+| `TOURS_URL` | `toursUrl` | Optional: also list a deployed `index.json` (read only). That server must allow CORS from the manager's host. |
 
-As a container: `docker build -t fiori-guide-manager manager && docker run -p 8080:80 fiori-guide-manager`
-(see `manager/Dockerfile`; mount your own `config.json`).
+Environment variables win over `config.json`; without them, edit `config.json` next to `index.html`. `/health`
+answers `{"ok": true}` for monitoring.
+
+To build it yourself: `npm ci && npm run build:manager` (makes `manager/dist`: the app, the server and the OpenUI5
+runtime it needs, about 60 MB, no CDN needed). `manager/dist` also works on any static web server (nginx, IIS, ...)
+without Node; then edit `config.json` there.
+
+As a container: `docker build -t fiori-guide-manager manager && docker run -p 8080:8080 -e TOURS_API_URL=... fiori-guide-manager`
+(see `manager/Dockerfile`).
 
 The manager's host must be allowed by the n8n webhooks (they allow any origin by default; if you set *Allowed
 Origins*, add the manager's host). Anyone who can open the page can read the guides, like the plugin's users; publishing
@@ -366,7 +379,7 @@ they are separate from the drafts of the editor in the Launchpad: publish a guid
 To link it from the Launchpad, set the plugin parameter `guideManagerUrl` to the manager's address: the Guided Tour
 menu then shows **Manage all guides and templates** to the users who get the editor.
 
-Locally: `npm run serve:manager` and open `http://localhost:8081/index.html` (`?toursApi=<url>` overrides `config.json`).
+For development: `npm run serve:manager` and open `http://localhost:8081/index.html` (`?toursApi=<url>` overrides the configuration).
 
 ## Tours in a database (n8n)
 

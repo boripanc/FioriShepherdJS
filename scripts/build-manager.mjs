@@ -3,7 +3,7 @@
 // so it can be hosted on any web server without the SAP system or a CDN.
 //   node scripts/build-manager.mjs          copy the shared modules, then build
 //   node scripts/build-manager.mjs --copy   only copy the shared modules (for npm run serve:manager)
-import { cpSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,7 +22,17 @@ console.log(`build-manager: copied ${SHARED.length} shared modules to manager/we
 if (!process.argv.includes("--copy")) {
 	execSync("npx ui5 build self-contained --all --clean-dest --dest dist", { cwd: join(ROOT, "manager"), stdio: "inherit" });
 	prune(join(ROOT, "manager/dist"));
-	console.log("build-manager: manager/dist is ready; copy its content to any web server and edit config.json there");
+	// the server and a package.json go into the build, so on the web server: unzip, npm start
+	cpSync(join(ROOT, "manager/server.mjs"), join(ROOT, "manager/dist/server.mjs"));
+	writeFileSync(join(ROOT, "manager/dist/package.json"), JSON.stringify({
+		name: "fiori-guide-manager",
+		version: JSON.parse(readFileSync(join(ROOT, "manager/package.json"), "utf8")).version,
+		private: true,
+		type: "module",
+		engines: { node: ">=18" },
+		scripts: { start: "node server.mjs" }
+	}, null, 2) + "\n");
+	console.log("build-manager: manager/dist is ready: copy it to the server and run npm start there (or serve it with any web server)");
 }
 
 /** Drops debug sources, source maps, test files and themes other than Horizon from the build. */
