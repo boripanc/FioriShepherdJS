@@ -313,6 +313,35 @@ matter) to show it only to them. `enableEditor` can turn it off (`false`) or bri
 only with `?fiori-guide-editor=true` before the `#`).
 Drafts never leave the author's browser until they are published or exported, so the editor is safe to leave on: other users see nothing.
 
+## Guide manager (all guides and templates in one page)
+
+![Guide manager](docs/guide-manager.png)
+
+The guide manager is a page of its own, outside the apps, for looking after every guide and template:
+
+- open it from the Guided Tour menu (**Manage all guides and templates**, shown to the same users as the editor), or
+  directly at `/sap/bc/ui5_ui5/sap/zfiori_guide/admin/index.html` on the Launchpad server (it is part of the
+  `ZFIORI_GUIDE` upload, nothing else to deploy);
+- the list shows every guide and template from the tour database, the deployed `index.json` and your drafts, with its
+  status (*Published*, *Changed, not published*, *Draft*, *Deployed with the plugin*), version and who changed it last.
+  Filter by guides, templates or not published, or search;
+- **Flow** shows the steps in order with what each step does ("User types "VA01" and presses Enter", "Guide clicks the
+  element", ...) and the app it moves to. Reorder with the arrows or by dragging, add message steps, duplicate or delete
+  steps, and change a step in the same form as the editor (who does it, value, then, click first, auto next, wait,
+  skip, app). The element is shown as JSON; picking elements by clicking still needs the editor inside the app;
+- **Settings**: title, app, start page, in-app route, start by itself, listed, dimming, template on/off;
+- **Template keys** (templates): label and example value of each `{{key}}`, and **New guide from this template**;
+- **JSON**: the whole guide, to read or change by hand;
+- **Save draft**, **Publish** (with the same conflict check and version handling as the editor), **Unpublish**,
+  **Discard draft**, **Delete draft**, **Duplicate**, **Export** / **Export all**, **Import**, **From template**, and
+  **Open in Launchpad** (the guide's start page or app).
+
+Drafts are the same as the editor's: kept in this browser for this server, so a draft saved in the manager shows up in
+the Launchpad for you, and the other way round. The publishing key is shared with the editor too. **Settings** (gear
+icon) changes the tour database URL, the `index.json` folder, the Launchpad URL and the name saved as "changed by"
+(on the ABAP server it is your SAP user). Anyone who can open the page can read the guides, as with `index.json`;
+publishing still needs the publishing key. Locally: `http://localhost:8080/admin/index.html?toursUrl=../test/tours/`.
+
 ## Tours in a database (n8n)
 
 Instead of exporting `index.json` and redeploying, authors can **Publish** a tour from the editor. It is then saved in
@@ -665,6 +694,7 @@ webapp/
   lib/DraftStore.js         editor drafts in localStorage
   lib/TourTemplate.js       tour templates: {{key}} placeholders, filling them in for a new guide
   lib/editor/               tour editor (loaded on demand): TourEditor, ElementPicker, SelectorBuilder
+  admin/                    guide manager page (index.html, Admin, GuideSource, StepForm), not in Component-preload
   lib/thirdparty/           bundled ShepherdJS (generated, see below)
   css/guide.css             Fiori theme for the popups
   css/editor.css            editor panel and element picker
@@ -681,6 +711,7 @@ scripts/gui-strict-test.mjs Playwright test of a T-code step against a stricter 
 scripts/sales-order-test.mjs Playwright test that plays the VA01 sales order tour on the SAP GUI mock
 scripts/template-test.mjs   Playwright test of tour templates (Make key, From template, hidden from users)
 scripts/edit-published-test.mjs Playwright test of editing and re-publishing published guides
+scripts/admin-test.mjs      Playwright test of the guide manager page against a mocked tour database
 ```
 
 ## ShepherdJS version and license
