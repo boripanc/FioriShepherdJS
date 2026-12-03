@@ -53,11 +53,12 @@ sap.ui.define([
 	"sap/m/FlexItemData",
 	"./TourImport",
 	"../TourTemplate",
-	"./ConditionForm"
+	"./ConditionForm",
+	"./BranchForm"
 ], function (JSONModel, Page, Bar, Title, Button, Label, Input, TextArea, CheckBox, Select, List, CustomListItem,
 	HBox, VBox, MText, ObjectStatus, Toolbar, ToolbarSpacer, OverflowToolbar, MessageToast, MessageBox, MessageStrip, Dialog, Item, Icon,
 	includeStylesheet, Text, TargetResolver, ElementPicker, SelectorBuilder, DraftStore, AppMatch, StartPage, FlexItemData, TourImport,
-	TourTemplate, ConditionForm) {
+	TourTemplate, ConditionForm, BranchForm) {
 	"use strict";
 
 	var NEW_TOUR_KEY = "__new";
@@ -102,7 +103,8 @@ sap.ui.define([
 	function newStepFields(oTarget) {
 		var bOkCode = !!(oTarget && oTarget.webgui === "okcode");
 		return { position: bOkCode ? "bottom-start" : "bottom", doer: "user", value: "", then: bOkCode ? "enter" : "none",
-			tcode: bOkCode, followUser: true, autoNext: "", clickFirst: false, condKind: "always" };
+			tcode: bOkCode, followUser: true, autoNext: "", clickFirst: false, condKind: "always",
+			brWhen: "none", brAction: "play", brThen: "next", nextStep: "" };
 	}
 
 	/** Which "the step continues when ..." sentence the editor shows. */
@@ -355,7 +357,9 @@ sap.ui.define([
 					autoNext: Number(oStep.autoNext) > 0 ? String(oStep.autoNext) : "",
 					targetLabel: oStep.target ? that._describeTarget(oStep.target) : that.t("editor.noTarget"),
 					quality: oStep.target ? (oFound ? "found" : "missing") : "none"
-				}, ConditionForm.fromCondition(oStep.showIf, that._describeTarget.bind(that)));
+				}, ConditionForm.fromCondition(oStep.showIf, that._describeTarget.bind(that)),
+				BranchForm.fromBranches(oStep.branches, that._describeTarget.bind(that)),
+				{ nextStep: oStep.next === undefined || oStep.next === null ? "" : String(oStep.next) });
 			})
 		};
 	};
@@ -444,6 +448,12 @@ sap.ui.define([
 									visible: "{= !!${condKind} && ${condKind} !== 'always' }",
 									tooltip: that.t("editor.cond.listTooltip")
 								}).addStyleClass("fioriGuideEditorCondIcon"),
+								// the step starts a sub flow (or jumps to another step)
+								new Icon({
+									src: "sap-icon://process",
+									visible: "{= (!!${brWhen} && ${brWhen} !== 'none') || !!${nextStep} }",
+									tooltip: that.t("editor.branch.listTooltip")
+								}).addStyleClass("fioriGuideEditorCondIcon fioriGuideEditorBranchIcon"),
 								new Icon({
 									src: { parts: ["quality", "doer", "value", "then"], formatter: function (sQuality, sDoer, sValue, sThen) {
 										if (sQuality === "missing" || sQuality === "fragile") {
@@ -599,7 +609,7 @@ sap.ui.define([
 					visible: "{= ${quality} === 'none' || !(${doer} === 'guide' && (${then} === 'click' || (${then} === 'enter' && !!${value}))) }",
 					liveChange: this._markDirty.bind(this)
 				})
-			].concat(this._createConditionControls())
+			].concat(this._createConditionControls(), this._createBranchControls())
 		}).addStyleClass("fioriGuideEditorStepForm");
 
 		this._oPage = new Page({
@@ -820,6 +830,9 @@ sap.ui.define([
 			return;
 		}
 		this._oModel.setProperty("/condSteps", this._earlierSteps(iIndex));
+		this._oModel.setProperty("/otherSteps", this._otherSteps(iIndex));
+		this._updateNextChoices(iIndex);
+		this._loadSubGuides();
 		this._oStepForm.bindElement("/tour/steps/" + iIndex);
 		var oItem = this._oStepList.getItems()[iIndex];
 		if (oItem) {
@@ -1087,6 +1100,14 @@ sap.ui.define([
 			var vShowIf = ConditionForm.toCondition(oStep, oStep.showIf);
 			if (vShowIf !== undefined) {
 				oOut.showIf = vShowIf;
+			}
+			// sub flows started by a click / a value on the screen, and the step that comes next
+			var aBranches = BranchForm.toBranches(oStep, oStep.branches);
+			if (aBranches !== undefined) {
+				oOut.branches = aBranches;
+			}
+			if (oStep.nextStep !== undefined && oStep.nextStep !== null && String(oStep.nextStep) !== "") {
+				oOut.next = String(oStep.nextStep);
 			}
 			["waitFor", "skipIfMissing", "canClickTarget", "classes", "showNext", "expectHint", "blockWrongValue", "actionDelay", "showIfWait"].forEach(function (sKey) {
 				if (oStep[sKey] !== undefined && oStep[sKey] !== null) {
@@ -1853,19 +1874,7 @@ sap.ui.define([
 			return o.key;
 		}).indexOf(sKey);
 		if (iRef >= 0 && !aSteps[iRef].id) {
-			// a step id that no other step has
-			var mUsed = {};
-			aSteps.forEach(function (oStep) {
-				if (oStep.id) {
-					mUsed[oStep.id] = true;
-				}
-			});
-			var sId = sKey;
-			for (var n = 2; mUsed[sId]; n++) {
-				sId = sKey + "-" + n;
-			}
-			this._oModel.setProperty("/tour/steps/" + iRef + "/id", sId);
-			sKey = sId;
+			sKey = this._fixStepId(iRef, sKey);
 			this._oModel.setProperty("/condSteps", this._earlierSteps(iIndex));
 		}
 		this._oModel.setProperty("/tour/steps/" + iIndex + "/condStep", sKey);
@@ -1886,6 +1895,244 @@ sap.ui.define([
 			that._markDirty();
 			that._showStep(iIndex);
 		});
+	};
+
+	/** Gives step iRef the id sKey (or sKey-2, ... when another step has it) and returns it. */
+	TourEditor.prototype._fixStepId = function (iRef, sKey) {
+		var mUsed = {};
+		this._steps().forEach(function (oStep) {
+			if (oStep.id) {
+				mUsed[oStep.id] = true;
+			}
+		});
+		var sId = sKey;
+		for (var n = 2; mUsed[sId]; n++) {
+			sId = sKey + "-" + n;
+		}
+		this._oModel.setProperty("/tour/steps/" + iRef + "/id", sId);
+		return sId;
+	};
+
+	/* ---------------------------------------------------------------------- */
+	/* Sub flows ("branches") and "Then go to"                                  */
+	/* ---------------------------------------------------------------------- */
+
+	/** Every step but iIndex, for "go to step" (keys are step ids, see _setStepRef). */
+	TourEditor.prototype._otherSteps = function (iIndex) {
+		var that = this;
+		var aOut = [];
+		this._steps().forEach(function (oStep, i) {
+			if (i !== iIndex) {
+				aOut.push({ key: oStep.id || "step-" + (i + 1),
+					text: that.t("editor.cond.stepItem", [i + 1, oStep.title || that.t("editor.untitled")]) });
+			}
+		});
+		return aOut;
+	};
+
+	/** "Then go to": the next step (default), the guide ends, or any other step. */
+	TourEditor.prototype._updateNextChoices = function (iIndex) {
+		this._oModel.setProperty("/nextChoices", [
+			{ key: "", text: this.t("editor.next.default") },
+			{ key: "end", text: this.t("editor.next.end") }
+		].concat(this._otherSteps(iIndex)));
+	};
+
+	/** Guides a sub flow can play (not templates, not this guide). */
+	TourEditor.prototype._loadSubGuides = function () {
+		var that = this;
+		if (!this._oPlugin.getAllTours) {
+			return;
+		}
+		this._oPlugin.getAllTours().then(function (aTours) {
+			var sOwn = that._oModel.getProperty("/tour/id");
+			var mSeen = {};
+			that._oModel.setProperty("/subGuides", (aTours || []).filter(function (oTour) {
+				if (!oTour || !oTour.id || oTour.id === sOwn || TourTemplate.isTemplate(oTour) || mSeen[oTour.id]) {
+					return false;
+				}
+				mSeen[oTour.id] = true;
+				return true;
+			}).map(function (oTour) {
+				return { key: oTour.id, text: Text.resolve(oTour.title) || oTour.id };
+			}));
+		}, function () {
+			// the list stays as it was
+		});
+	};
+
+	/** Sets a "go to step" field (brGoTo / nextStep) of the selected step; the step gone to gets a fixed id. */
+	TourEditor.prototype._setStepRef = function (sProperty, sKey) {
+		var iIndex = this._oModel.getProperty("/selectedStep");
+		if (sKey && sKey !== "end") {
+			var aSteps = this._steps();
+			var iRef = this._otherSteps(iIndex).map(function (o) {
+				return o.key;
+			}).indexOf(sKey);
+			if (iRef >= 0) {
+				var iStep = iRef >= iIndex ? iRef + 1 : iRef;
+				if (!aSteps[iStep].id) {
+					sKey = this._fixStepId(iStep, sKey);
+					this._oModel.setProperty("/otherSteps", this._otherSteps(iIndex));
+					this._updateNextChoices(iIndex);
+				}
+			}
+		}
+		this._oModel.setProperty("/tour/steps/" + iIndex + "/" + sProperty, sKey);
+		this._markDirty();
+	};
+
+	TourEditor.prototype._pickBranchTarget = function () {
+		var that = this;
+		var iIndex = this._oModel.getProperty("/selectedStep");
+		this._pick().then(function (oPick) {
+			if (!oPick) {
+				return;
+			}
+			var sPath = "/tour/steps/" + iIndex;
+			that._oModel.setProperty(sPath + "/brTarget", oPick.target);
+			that._oModel.setProperty(sPath + "/brTargetLabel", oPick.label);
+			that._markDirty();
+			that._showStep(iIndex);
+		});
+	};
+
+	/** Form fields for "Sub flow" and "Then go to", bound to the selected step. */
+	TourEditor.prototype._createBranchControls = function () {
+		var that = this;
+		var fnChange = this._markDirty.bind(this);
+		var fnPath = function () {
+			var oCtx = that._oStepForm.getBindingContext();
+			return oCtx ? oCtx.getPath() : null;
+		};
+		var bOn = "{= !!${brWhen} && ${brWhen} !== 'none' && ${brWhen} !== 'custom' }";
+		return [
+			new Label({ text: this.t("editor.branch.label"), wrapping: true, labelFor: "fioriGuideEditorBranchWhen" }).addStyleClass("sapUiSmallMarginTop"),
+			new Select("fioriGuideEditorBranchWhen", {
+				width: "100%",
+				selectedKey: "{brWhen}",
+				change: fnChange,
+				items: BranchForm.WHENS.map(function (sWhen) {
+					return new Item({ key: sWhen, text: that.t("editor.branch.when." + sWhen) });
+				})
+			}),
+			new HBox({
+				alignItems: "Center",
+				visible: bOn,
+				items: [
+					new ObjectStatus({
+						text: { path: "brTargetLabel", formatter: function (sLabel) {
+							return sLabel || that.t("editor.cond.noTarget");
+						} },
+						icon: "sap-icon://cursor-arrow",
+						state: "{= ${brTarget} ? 'Success' : 'Warning' }"
+					}).addStyleClass("fioriGuideEditorTarget"),
+					new Button("fioriGuideEditorBranchPick", { text: this.t("editor.cond.pick"), type: "Transparent", icon: "sap-icon://touch",
+						press: this._pickBranchTarget.bind(this) }),
+					new Button("fioriGuideEditorBranchSame", { text: this.t("editor.cond.sameAsStep"), type: "Transparent",
+						visible: "{= !!${target} }",
+						press: function () {
+							var sPath = fnPath();
+							var oStep = sPath && that._oModel.getProperty(sPath);
+							if (oStep && oStep.target) {
+								that._oModel.setProperty(sPath + "/brTarget", oStep.target);
+								that._oModel.setProperty(sPath + "/brTargetLabel", oStep.targetLabel || that._describeTarget(oStep.target));
+								that._markDirty();
+							}
+						} })
+				]
+			}),
+			new Select("fioriGuideEditorBranchNot", {
+				width: "100%",
+				visible: "{= ${brWhen} === 'value' }",
+				selectedKey: "{= ${brNot} ? 'not' : 'is' }",
+				change: function (oEvent) {
+					that._oModel.setProperty(fnPath() + "/brNot", oEvent.getParameter("selectedItem").getKey() === "not");
+					that._markDirty();
+				},
+				items: [
+					new Item({ key: "is", text: this.t("editor.cond.is") }),
+					new Item({ key: "not", text: this.t("editor.cond.isNot") })
+				]
+			}),
+			new Input("fioriGuideEditorBranchValue", {
+				visible: "{= ${brWhen} === 'value' }",
+				value: "{brValue}",
+				valueLiveUpdate: true,
+				placeholder: this.t("editor.cond.valuePlaceholder"),
+				liveChange: fnChange
+			}),
+			new Select("fioriGuideEditorBranchAction", {
+				width: "100%",
+				visible: bOn,
+				selectedKey: "{brAction}",
+				change: fnChange,
+				items: [
+					new Item({ key: "play", text: this.t("editor.branch.action.play") }),
+					new Item({ key: "goTo", text: this.t("editor.branch.action.goTo") })
+				]
+			}),
+			new Select("fioriGuideEditorBranchPlay", {
+				width: "100%",
+				visible: "{= " + bOn.slice(3, -1) + " && ${brAction} === 'play' }",
+				selectedKey: "{brPlay}",
+				forceSelection: false,
+				change: fnChange,
+				items: { path: "/subGuides", template: new Item({ key: "{key}", text: "{text}" }), templateShareable: false }
+			}),
+			new Select("fioriGuideEditorBranchThen", {
+				width: "100%",
+				visible: "{= " + bOn.slice(3, -1) + " && ${brAction} === 'play' }",
+				selectedKey: "{brThen}",
+				change: fnChange,
+				items: [
+					new Item({ key: "next", text: this.t("editor.branch.then.next") }),
+					new Item({ key: "same", text: this.t("editor.branch.then.same") }),
+					new Item({ key: "end", text: this.t("editor.branch.then.end") })
+				]
+			}),
+			new Select("fioriGuideEditorBranchGoTo", {
+				width: "100%",
+				visible: "{= " + bOn.slice(3, -1) + " && ${brAction} === 'goTo' }",
+				selectedKey: "{brGoTo}",
+				forceSelection: false,
+				change: function (oEvent) {
+					that._setStepRef("brGoTo", oEvent.getParameter("selectedItem").getKey());
+				},
+				items: { path: "/otherSteps", template: new Item({ key: "{key}", text: "{text}" }), templateShareable: false }
+			}),
+			new TextArea("fioriGuideEditorBranchJson", {
+				visible: "{= ${brWhen} === 'custom' }",
+				value: "{brJson}",
+				rows: 6,
+				width: "100%",
+				valueLiveUpdate: true,
+				valueState: { parts: ["brWhen", "brJson"], formatter: function (sWhen, sJson) {
+					return BranchForm.jsonError({ brWhen: sWhen, brJson: sJson }) ? "Error" : "None";
+				} },
+				valueStateText: this.t("editor.cond.jsonError"),
+				liveChange: fnChange
+			}),
+			new MText("fioriGuideEditorBranchHint", {
+				visible: "{= !!${brWhen} && ${brWhen} !== 'none' }",
+				text: { path: "brWhen", formatter: function (sWhen) {
+					return sWhen && sWhen !== "none" ? that.t("editor.branch.hint." + sWhen) : "";
+				} }
+			}).addStyleClass("fioriGuideEditorContinues sapUiTinyMarginTop"),
+			new Label({ text: this.t("editor.next.label"), wrapping: true, labelFor: "fioriGuideEditorNextStep" }).addStyleClass("sapUiSmallMarginTop"),
+			new Select("fioriGuideEditorNextStep", {
+				width: "100%",
+				selectedKey: "{nextStep}",
+				change: function (oEvent) {
+					that._setStepRef("nextStep", oEvent.getParameter("selectedItem").getKey());
+				},
+				items: {
+					path: "/nextChoices",
+					template: new Item({ key: "{key}", text: "{text}" }),
+					templateShareable: false
+				}
+			})
+		];
 	};
 
 	TourEditor.prototype._createTemplatePanel = function () {

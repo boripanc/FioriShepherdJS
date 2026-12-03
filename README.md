@@ -16,6 +16,8 @@ powered by [ShepherdJS](https://github.com/shepherd-pro/shepherd).
 - **Steps that follow a condition.** A step can be shown only when a field has a value, the user entered a value
   in an earlier step, an element is on screen, the page matches or the user is one of a list (`showIf`), so one
   guide can follow different paths (see [Steps that follow a condition](#steps-that-follow-a-condition)).
+- **Sub flows.** A click on an element, a value in a field or element, or an element that appears can start
+  another guide (and come back afterwards) or jump to a step (`branches`, see [Sub flows](#sub-flows)).
 - **Follows the user.** Steps with a Next button also go on when the user does the step directly in the app
   (clicks the element, enters the value, opens the next screen), see [Following the user](#following-the-user).
 - **Tours across apps and reloads.** A tour can start on the Launchpad home page, go on in an app and end in
@@ -530,7 +532,7 @@ everyone again.
 | Condition | The step is shown when |
 |---|---|
 | `{ "step": "orderType", "value": "OR" }` | the field of an earlier step (its `id`, or its number counted from 1) had this value when the user left that step. Works after the screen changed, also in SAP GUI for HTML and after moving to another app or reloading. |
-| `{ "field": <target>, "value": "OR" }` | the field on the screen has this value now. |
+| `{ "field": <target>, "value": "OR" }` | the field on the screen has this value now. For an element that is not an input (a status, a label, a table cell) its text is used. |
 | `{ "element": <target> }` | the element is on screen (e.g. a dialog or message that only appears sometimes). |
 | `{ "route": "^SalesOrder-manage&/SalesOrder\\(" }` | the address after `#` matches this regular expression (app, in-app route, parameters such as `sap-ui2-tcode=VA01`). |
 | `{ "user": ["BIERE", "JSMITH"] }` | the SAP user is one of these. |
@@ -549,6 +551,39 @@ everyone again.
   element, or use **This step's element**), *Only on pages whose address matches ...*, *Only for these users*, or
   a JSON condition. Steps with a condition get a branch icon in the step list. The guide manager keeps conditions
   when it saves a step but doesn't show them yet.
+
+## Sub flows
+
+While a step is on the screen, its `branches` watch for something and then start a sub flow: another guide
+plays, and when the user finishes it, this guide goes on; or the guide jumps to one of its own steps.
+
+```json
+{ "id": "pick", "title": "Order", "text": "Check the order.", "target": { "controlId": "orderTable" },
+  "branches": [
+    { "when": { "click": { "controlId": "creditStatus" } }, "play": "credit-check" },
+    { "when": { "field": { "controlId": "orderStatus" }, "value": "Blocked" }, "play": "unblock-order", "then": "same" },
+    { "when": { "element": { "controlType": "sap.m.Dialog" } }, "goTo": "dialog-help" }
+  ] },
+{ "id": "main-end", "title": "Done", "text": "...", "next": "end" },
+{ "id": "dialog-help", "title": "About this dialog", "text": "...", "next": "pick" }
+```
+
+| Field | Meaning |
+|---|---|
+| `when` | `{ "click": <target> }`: the user clicks the element (or something inside it). It doesn't have to be the highlighted element; the dimmed area lets clicks through on such a step. Or any [condition](#steps-that-follow-a-condition): it fires as soon as it holds, e.g. `{ "field": <target>, "value": "Blocked" }` (a field's value, or the text of any element such as a status or label), `{ "element": <target> }` (a dialog or message appears), with `"not": true` for the opposite. |
+| `play` | Id of another guide that plays as the sub flow. Give that guide `"autoStart": false` (and `"listed": false` if users shouldn't start it on its own). |
+| `then` | After `play`, when the user finishes the sub flow: `"next"` (default) goes on with the step after this one, `"same"` shows this step again, `"end"` ends this guide too. Closing the sub flow (Esc or the close button) stops both guides. |
+| `goTo` | Id (or number, counted from 1) of a step of this guide to jump to instead. |
+
+The first branch that fires wins, once per showing of the step. Step field `next` sets the step that comes after
+a step (an id or number, or `"end"` to end the guide there), so sub paths inside one guide can join the main path
+again, and the main path can end before them.
+
+In the [tour editor](#tour-editor-no-json-needed), **Sub flow** (under *Show this step*) sets one sub flow per step:
+*When the user clicks an element ...*, *When a field or element on the screen ...* (*is* / *is NOT*, values) or
+*When an element appears ...*; **Pick** the element (or **This step's element**), then *... play another guide*
+(pick the guide, and what happens after it) or *... go to a step of this guide*. Several sub flows on one step are
+edited as JSON. **After this step** sets `next`. Steps with a sub flow or `next` get a flow icon in the step list.
 
 ## Ready-made tour: creating a sales order (VA01)
 
@@ -693,6 +728,8 @@ A steps file:
 | `skipIfMissing` | `true` skips the step when its target is not on screen. |
 | `showIf` | Condition: the step is shown only when it holds, otherwise skipped. See [Steps that follow a condition](#steps-that-follow-a-condition). |
 | `showIfWait` | Milliseconds to wait for `showIf` to become true (default 1000). |
+| `branches` | Sub flows started by a click or a value on the screen: play another guide or jump to a step. See [Sub flows](#sub-flows). |
+| `next` | Id or number of the step that comes after this one, or `"end"`. See [Sub flows](#sub-flows). |
 | `advanceOn` | `"click"` (or another DOM event): go to the next step when the user does this on the target. The Next button is hidden unless `showNext: true`. With `expectValue`: `"enter"` (default) or `"input"`. |
 | `expectValue` | The user must type this into the target field, e.g. `"VA01"`. See [transaction codes](#guiding-users-to-type-a-transaction-code). |
 | `fillValue` | The guide types this into the target field for the user. See [steps the guide does](#steps-the-guide-does-for-the-user). |
@@ -773,7 +810,8 @@ webapp/
   lib/DraftStore.js         editor drafts in localStorage
   lib/TourTemplate.js       tour templates: {{key}} placeholders, filling them in for a new guide
   lib/StepCondition.js      step conditions (showIf): field / earlier step value, element, route, user
-  lib/editor/               tour editor (loaded on demand): TourEditor, ElementPicker, SelectorBuilder, ConditionForm
+  lib/StepBranch.js         sub flows (branches): watch clicks / values while a step is shown
+  lib/editor/               tour editor (loaded on demand): TourEditor, ElementPicker, SelectorBuilder, ConditionForm, BranchForm
   lib/thirdparty/           bundled ShepherdJS (generated, see below)
   css/guide.css             Fiori theme for the popups
   css/editor.css            editor panel and element picker
@@ -791,6 +829,7 @@ scripts/sales-order-test.mjs Playwright test that plays the VA01 sales order tou
 scripts/template-test.mjs   Playwright test of tour templates (Make key, From template, hidden from users)
 scripts/edit-published-test.mjs Playwright test of editing and re-publishing published guides
 scripts/conditions-test.mjs Playwright test of steps that follow a condition (paths, Back, editor fields)
+scripts/sub-flow-test.mjs   Playwright test of sub flows (click / value starts a guide and comes back, goTo, next, editor)
 scripts/admin-test.mjs      Playwright test of the guide manager (built app on its own port) against a mocked tour database
 manager/                    guide manager, a separate web app (Admin, GuideSource, StepForm, config.json, Dockerfile)
 scripts/build-manager.mjs   builds manager/dist (shared modules from webapp/lib + OpenUI5 runtime)

@@ -12,6 +12,11 @@
  *                  tour can follow different paths (field value, value entered in an earlier
  *                  step, element on screen, URL route, user; see StepCondition)
  *   showIfWait     ms to wait for showIf to become true (default 1000)
+ *   branches       sub flows started while the step is shown: by a click on an element or when a
+ *                  condition starts to hold (e.g. a field / element has a value); they play another
+ *                  guide and come back, or jump to a step of this guide (see StepBranch)
+ *   next           id (or number) of the step that comes after this one, e.g. to join paths again;
+ *                  "end": the guide ends after this step
  *   advanceOn      "click" (or another DOM event): go to the next step when the user does this on the target;
  *                  with expectValue: "enter" (default) or "input" (as soon as the value is right)
  *   expectValue    the user must type this into the target field, e.g. "VA01" (see InputCheck)
@@ -67,11 +72,13 @@ sap.ui.define([
 	"./StepAction",
 	"./FollowUser",
 	"./EscapeKey",
-	"./StepCondition"
-], function (ShepherdLoader, TargetResolver, Text, FrameProxy, InputCheck, AppMatch, StepAction, FollowUser, EscapeKey, StepCondition) {
+	"./StepCondition",
+	"./StepBranch"
+], function (ShepherdLoader, TargetResolver, Text, FrameProxy, InputCheck, AppMatch, StepAction, FollowUser, EscapeKey, StepCondition, StepBranch) {
 	"use strict";
 
 	var RUNNING_CLASS = "fioriGuideTourRunning"; // on <body> while a tour is on the screen
+	var CLICKS_THROUGH_CLASS = "fioriGuideClicksThrough"; // the dimmed area lets clicks through (sub flow on a click)
 
 	var CLICK_WAIT_MS = 300; // "click, then type": time the app gets to open the field after the click
 	var FIELD_TIMEOUT_MS = 3000; // ... and how long the guide looks for that field
@@ -135,7 +142,7 @@ sap.ui.define([
 			.forEach(function (oEl) {
 				oEl.classList.remove("shepherd-target", "shepherd-enabled", "shepherd-target-click-disabled");
 			});
-		document.body.classList.remove(RUNNING_CLASS);
+		document.body.classList.remove(RUNNING_CLASS, CLICKS_THROUGH_CLASS);
 	}
 
 	TourRunner.prototype.isActive = function () {
@@ -180,7 +187,9 @@ sap.ui.define([
 	/**
 	 * @param {object} oDef tour definition (catalog entry merged with its steps)
 	 * @param {object} [mOptions]
-	 * @param {function} [mOptions.onFinish] the user finished or closed the tour
+	 * @param {function(boolean)} [mOptions.onFinish] the user finished (true) or closed (false) the tour
+	 * @param {function(number, object)} [mOptions.onBranch] a step (index) started a sub flow that plays
+	 *        another guide (the branch); the tour has ended, whoever owns it comes back to it later
 	 * @param {function(number)} [mOptions.onStep] a step is about to be shown (index)
 	 * @param {function(number, object, boolean)} [mOptions.onPause] the tour paused because the
 	 *        step (index) belongs to another app (AppMatch description); true: the user pressed
@@ -242,6 +251,37 @@ sap.ui.define([
 						mOptions.onStep(i);
 					}
 				},
+				/** Index of a step by its id or number (counted from 1), or -1. */
+				indexOf: function (vStep) {
+					var sKey = String(vStep);
+					var iById = aSteps.findIndex(function (oStep) {
+						return oStep.id !== undefined && String(oStep.id) === sKey;
+					});
+					if (iById >= 0) {
+						return iById;
+					}
+					var iNumber = /^\d+$/.test(sKey) ? Number(sKey) - 1 : -1;
+					return iNumber >= 0 && iNumber < aSteps.length ? iNumber : -1;
+				},
+				/** A sub flow plays another guide: this tour ends here, its owner comes back to it. */
+				branchOut: function (i, oBranch) {
+					if (oRun.pausing || !mOptions.onBranch) {
+						return;
+					}
+					oRun.pausing = true;
+					try {
+						mOptions.onBranch(i, oBranch);
+					} catch (oError) {
+						setTimeout(function () {
+							throw oError;
+						}, 0);
+					}
+					setTimeout(function () {
+						if (oTour.isActive()) {
+							oTour.cancel();
+						}
+					}, 0);
+				},
 				/** Ends the Shepherd tour but keeps it "in progress", to go on with start({startAt}). */
 				pause: function (i, bNavigate, bNow) {
 					if (oRun.pausing) {
@@ -291,13 +331,13 @@ sap.ui.define([
 			});
 
 			var bFinished = false;
-			var fnFinish = function () {
+			var fnFinish = function (bCompleted) {
 				if (!bFinished && !oRun.pausing) {
 					bFinished = true;
 					if (mOptions.onFinish) {
 						// an error here must not stop Shepherd from removing the overlay and popup
 						try {
-							mOptions.onFinish();
+							mOptions.onFinish(bCompleted === true);
 						} catch (oError) {
 							setTimeout(function () {
 								throw oError;
@@ -306,8 +346,12 @@ sap.ui.define([
 					}
 				}
 			};
-			oTour.on("complete", fnFinish);
-			oTour.on("cancel", fnFinish);
+			oTour.on("complete", function () {
+				fnFinish(true);
+			});
+			oTour.on("cancel", function () {
+				fnFinish(false);
+			});
 
 			that._oTour = oTour;
 			that._oRun = oRun;
@@ -382,8 +426,28 @@ sap.ui.define([
 			}
 		}
 
+		/** Shows another step of this tour (sub flow inside the guide, or "next"). */
+		function jumpTo(vStep) {
+			var iTarget = oRun.indexOf(vStep);
+			if (iTarget < 0) {
+				return false;
+			}
+			oRun.lastShown = -1; // a condition on the step it jumps to skips forward
+			oRun.navigateOnPause = true;
+			oTour.show(iTarget, true);
+			oRun.navigateOnPause = false;
+			return true;
+		}
+
 		function goOn(bFromButton) {
 			if (oTour.isActive() && oTour.getCurrentStep() && oTour.getCurrentStep().id === sStepId) {
+				if (oStep.next === "end") {
+					oTour.complete(); // e.g. the main path ends before the steps of a sub flow
+					return;
+				}
+				if (oStep.next !== undefined && oStep.next !== null && oStep.next !== "" && jumpTo(oStep.next)) {
+					return;
+				}
 				if (bLast) {
 					oTour.complete();
 				} else {
@@ -436,6 +500,34 @@ sap.ui.define([
 			});
 		}
 
+		function watchBranches() {
+			var aBranches = StepBranch.list(oStep.branches);
+			if (!aBranches.length) {
+				return;
+			}
+			// a click on an element outside the highlighted one must get through the dimmed area
+			var bOutside = aBranches.some(function (oBranch) {
+				return StepBranch.isClick(oBranch.when)
+					&& JSON.stringify(oBranch.when.click) !== JSON.stringify(vTarget);
+			});
+			if (bOutside) {
+				document.body.classList.add(CLICKS_THROUGH_CLASS);
+				aCleanup.push(function () {
+					document.body.classList.remove(CLICKS_THROUGH_CLASS);
+				});
+			}
+			aCleanup.push(StepBranch.watch(aBranches, oEnv, function (oBranch) {
+				if (!isCurrent()) {
+					return;
+				}
+				if (oBranch.play) {
+					oRun.branchOut(iIndex, oBranch);
+				} else {
+					jumpTo(oBranch.goTo);
+				}
+			}));
+		}
+
 		var aButtons = [];
 		// going back into another app would only make the tour disappear
 		if (iIndex > 0 && sameApp(oRun.apps[iIndex - 1], oRun.apps[iIndex])) {
@@ -450,7 +542,7 @@ sap.ui.define([
 		}
 		if ((!sAdvanceEvent && !bAuto) || oStep.showNext) {
 			aButtons.push({
-				text: oBundle.getText(bLast ? "btnDone" : "btnNext"),
+				text: oBundle.getText(bLast || oStep.next === "end" ? "btnDone" : "btnNext"),
 				classes: "fioriGuideBtn fioriGuideBtnPrimary",
 				action: function () {
 					goOn(true);
@@ -773,6 +865,7 @@ sap.ui.define([
 					oRun.lastShown = iIndex;
 					oRun.resumed = false;
 					watchValue();
+					watchBranches();
 					var oStepEl = this.getElement();
 					var oFooter = oStepEl && oStepEl.querySelector(".shepherd-footer");
 					if (oFooter && iCount > 1) {

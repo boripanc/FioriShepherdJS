@@ -187,3 +187,9 @@
 	border-color: var(--sapSuccessBorderColor, #36a41d);
 	font-style: normal;
 }
+
+/* a step that starts a sub flow when the user clicks an element outside the highlighted one */
+body.fioriGuideClicksThrough .shepherd-modal-overlay-container,
+body.fioriGuideClicksThrough .shepherd-modal-overlay-container * {
+	pointer-events: none !important;
+}

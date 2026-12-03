@@ -489,14 +489,15 @@ sap.ui.define([
 				if (!StartPage.isAt(oState.def.start)) {
 					return false;
 				}
-				this._runTour(oState.def, { startAt: 0, resumed: true, preview: oState.preview });
+				this._runTour(oState.def, { startAt: 0, resumed: true, preview: oState.preview, parent: oState.parent });
 				return true;
 			}
 			var iIndex = TourRunner.resumeIndex(oState.def, oState.index, oContext);
 			if (iIndex < 0) {
 				return false;
 			}
-			this._runTour(oState.def, { startAt: iIndex, resumed: true, preview: oState.preview, values: oState.values });
+			this._runTour(oState.def, { startAt: iIndex, resumed: true, preview: oState.preview, values: oState.values,
+				parent: oState.parent });
 			return true;
 		},
 
@@ -788,7 +789,8 @@ sap.ui.define([
 		 */
 		_startDef: function (oDef, mOptions) {
 			if (oDef.start && !StartPage.isAt(oDef.start)) {
-				TourSession.save({ def: sessionDef(oDef), index: 0, preview: !!mOptions.preview, pendingStart: true });
+				TourSession.save({ def: sessionDef(oDef), index: 0, preview: !!mOptions.preview, pendingStart: true,
+					parent: mOptions.parent });
 				this._updateButtonVisibility();
 				StartPage.go(oDef.start);
 				return Promise.resolve(null);
@@ -801,8 +803,10 @@ sap.ui.define([
 			var bPreview = !!mOptions.preview;
 			var oSaved = sessionDef(oDef);
 			var fnSave = function (iIndex) {
-				// field values of the steps so far go along, for steps with a "showIf" condition
-				TourSession.save({ def: oSaved, index: iIndex, preview: bPreview, values: that._oRunner.getValues() });
+				// field values of the steps so far go along, for steps with a "showIf" condition;
+				// a sub flow remembers the guide it came from ("parent")
+				TourSession.save({ def: oSaved, index: iIndex, preview: bPreview, values: that._oRunner.getValues(),
+					parent: mOptions.parent });
 			};
 			return this._oRunner.start(oDef, {
 				startAt: mOptions.startAt,
@@ -822,15 +826,72 @@ sap.ui.define([
 					}
 					setTimeout(that._updateButtonVisibility.bind(that), 0);
 				},
-				onFinish: function () {
+				onBranch: function (iIndex, oBranch) {
+					that._playSubFlow(oDef, iIndex, oBranch, mOptions);
+				},
+				onFinish: function (bCompleted) {
 					TourSession.clear();
 					if (!bPreview) {
 						SeenStore.markSeen(oDef);
+					}
+					// a finished sub flow goes back to the guide it came from (closing it stops both)
+					if (bCompleted && mOptions.parent) {
+						setTimeout(that._returnToParent.bind(that, mOptions.parent), 0);
 					}
 					// not while Shepherd is still ending the tour
 					setTimeout(that._updateButtonVisibility.bind(that), 0);
 				}
 			});
+		},
+
+		/**
+		 * A step started a sub flow (see StepBranch): plays the other guide, and remembers where
+		 * to go on in this one when the sub flow is done.
+		 */
+		_playSubFlow: function (oDef, iIndex, oBranch, mOptions) {
+			var that = this;
+			var sThen = oBranch.then || "next";
+			var oParent = {
+				def: sessionDef(oDef),
+				index: sThen === "end" ? -1 : sThen === "same" ? iIndex : iIndex + 1,
+				values: this._oRunner.getValues(),
+				preview: !!mOptions.preview,
+				parent: mOptions.parent
+			};
+			var fnBack = function (oError) {
+				Log.error("Could not play the sub flow " + oBranch.play, oError, LOG_COMPONENT);
+				that._runTour(oDef, { startAt: iIndex, resumed: true, preview: oParent.preview, values: oParent.values,
+					parent: mOptions.parent });
+			};
+			this._oRegistry.getById(String(oBranch.play)).then(function (oEntry) {
+				if (!oEntry) {
+					throw new Error("Unknown guide: " + oBranch.play);
+				}
+				return that._oRegistry.loadTour(oEntry);
+			}).then(function (oSub) {
+				setTimeout(function () {
+					that._startDef(oSub, { preview: oParent.preview, parent: oParent });
+				}, 0);
+			}).catch(function (oError) {
+				setTimeout(fnBack.bind(null, oError), 0);
+			});
+		},
+
+		/** Goes on with the guide a finished sub flow came from. */
+		_returnToParent: function (oParent) {
+			var aSteps = (oParent.def && oParent.def.steps) || [];
+			if (oParent.index < 0 || oParent.index >= aSteps.length) {
+				// that guide is done too
+				if (!oParent.preview) {
+					SeenStore.markSeen(oParent.def);
+				}
+				if (oParent.parent) {
+					this._returnToParent(oParent.parent);
+				}
+				return;
+			}
+			this._runTour(oParent.def, { startAt: oParent.index, resumed: true, preview: oParent.preview,
+				values: oParent.values, parent: oParent.parent });
 		},
 
 		_onStartRequested: function (sChannel, sEvent, oData) {
