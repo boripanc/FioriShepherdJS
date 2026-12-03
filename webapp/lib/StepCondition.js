@@ -10,6 +10,11 @@
  *   { "route": "SalesOrder\\(" }           regular expression on the URL hash (without "#"):
  *                                          app, in-app route, parameters (e.g. sap-ui2-tcode=VA01)
  *   { "user": ["BIERE", "JSMITH"] }        the SAP user is one of these (not case-sensitive)
+ *   { "error": true }                      Fiori shows an error: a field in error state (invalid
+ *                                          input), an error dialog / message box, an error message
+ *                                          strip or message popover, a SAP GUI status bar error
+ *   { "error": <target> }                  that field (or element) shows an error
+ *     + "text": "not exist"                ... whose message contains this (or matches "/regex/")
  *   { "any": [ ... ] }                     at least one of the conditions holds
  *   [ ... ]                                all of the conditions hold
  *
@@ -23,7 +28,7 @@
  * "showIfWait") for a condition to become true, because the screen the user just opened may
  * still be rendering.
  */
-sap.ui.define(["./TargetResolver", "./InputCheck", "./Text"], function (TargetResolver, InputCheck, Text) {
+sap.ui.define(["./TargetResolver", "./InputCheck", "./Text", "./FioriError"], function (TargetResolver, InputCheck, Text, FioriError) {
 	"use strict";
 
 	var DEFAULT_WAIT_MS = 1000;
@@ -79,6 +84,11 @@ sap.ui.define(["./TargetResolver", "./InputCheck", "./Text"], function (TargetRe
 			bResult = !vCondition.any.length || vCondition.any.some(function (o) {
 				return check(o, oEnv);
 			});
+		} else if (vCondition.error !== undefined && vCondition.error !== false && vCondition.error !== null) {
+			bResult = FioriError.find({
+				target: vCondition.error === true ? null : vCondition.error,
+				text: vCondition.text
+			}).length > 0;
 		} else if (vCondition.field !== undefined) {
 			var oField = TargetResolver.resolve(vCondition.field);
 			bResult = !!oField && valueMatches(fieldValue(oField), vCondition);
@@ -168,7 +178,8 @@ sap.ui.define(["./TargetResolver", "./InputCheck", "./Text"], function (TargetRe
 		if (Array.isArray(vCondition.any)) {
 			return vCondition.any.some(usesScreen);
 		}
-		return vCondition.field !== undefined || vCondition.element !== undefined;
+		return vCondition.field !== undefined || vCondition.element !== undefined
+			|| (vCondition.error !== undefined && vCondition.error !== false && vCondition.error !== null);
 	}
 
 	/** Whether a step has a condition at all. */

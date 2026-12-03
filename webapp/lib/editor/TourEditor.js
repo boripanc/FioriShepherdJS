@@ -1735,7 +1735,8 @@ sap.ui.define([
 			}
 		};
 		var bValueKinds = "{= ${condKind} === 'step' || ${condKind} === 'field' }";
-		var bTargetKinds = "{= ${condKind} === 'field' || ${condKind} === 'element' || ${condKind} === 'noElement' }";
+		var bTargetKinds = "{= ${condKind} === 'field' || ${condKind} === 'element' || ${condKind} === 'noElement' || ${condKind} === 'error' || ${condKind} === 'noError' }";
+		var bErrorKinds = "{= ${condKind} === 'error' || ${condKind} === 'noError' }";
 		return [
 			new Label({ text: this.t("editor.cond.label"), wrapping: true, labelFor: "fioriGuideEditorCondKind" }).addStyleClass("sapUiSmallMarginTop"),
 			new Select("fioriGuideEditorCondKind", {
@@ -1765,12 +1766,20 @@ sap.ui.define([
 				visible: bTargetKinds,
 				items: [
 					new ObjectStatus({
-						text: { path: "condTargetLabel", formatter: function (sLabel) {
-							return sLabel || that.t("editor.cond.noTarget");
+						text: { parts: ["condTargetLabel", "condKind"], formatter: function (sLabel, sKind) {
+							return sLabel || that.t(sKind === "error" || sKind === "noError" ? "editor.error.anyField" : "editor.cond.noTarget");
 						} },
 						icon: "sap-icon://cursor-arrow",
-						state: "{= ${condTarget} ? 'Success' : 'Warning' }"
+						state: "{= ${condTarget} || ${condKind} === 'error' || ${condKind} === 'noError' ? 'Success' : 'Warning' }"
 					}).addStyleClass("fioriGuideEditorTarget"),
+					new Button("fioriGuideEditorCondAnyError", { text: this.t("editor.error.any"), type: "Transparent",
+						visible: "{= !!${condTarget} && (${condKind} === 'error' || ${condKind} === 'noError') }",
+						press: function () {
+							var oCtx = that._oStepForm.getBindingContext();
+							that._oModel.setProperty(oCtx.getPath() + "/condTarget", null);
+							that._oModel.setProperty(oCtx.getPath() + "/condTargetLabel", "");
+							that._markDirty();
+						} }),
 					new Button("fioriGuideEditorCondPick", { text: this.t("editor.cond.pick"), type: "Transparent", icon: "sap-icon://touch",
 						press: this._pickConditionTarget.bind(this) }),
 					new Button("fioriGuideEditorCondSame", { text: this.t("editor.cond.sameAsStep"), type: "Transparent",
@@ -1805,6 +1814,13 @@ sap.ui.define([
 				value: "{condValue}",
 				valueLiveUpdate: true,
 				placeholder: this.t("editor.cond.valuePlaceholder"),
+				liveChange: fnChange
+			}),
+			new Input("fioriGuideEditorCondErrText", {
+				visible: bErrorKinds,
+				value: "{condErrText}",
+				valueLiveUpdate: true,
+				placeholder: this.t("editor.error.textPlaceholder"),
 				liveChange: fnChange
 			}),
 			new Input("fioriGuideEditorCondRoute", {
@@ -2021,12 +2037,20 @@ sap.ui.define([
 				visible: bOn,
 				items: [
 					new ObjectStatus({
-						text: { path: "brTargetLabel", formatter: function (sLabel) {
-							return sLabel || that.t("editor.cond.noTarget");
+						text: { parts: ["brTargetLabel", "brWhen"], formatter: function (sLabel, sWhen) {
+							return sLabel || that.t(sWhen === "error" ? "editor.error.anyField" : "editor.cond.noTarget");
 						} },
 						icon: "sap-icon://cursor-arrow",
-						state: "{= ${brTarget} ? 'Success' : 'Warning' }"
+						state: "{= ${brTarget} || ${brWhen} === 'error' ? 'Success' : 'Warning' }"
 					}).addStyleClass("fioriGuideEditorTarget"),
+					new Button("fioriGuideEditorBranchAnyError", { text: this.t("editor.error.any"), type: "Transparent",
+						visible: "{= !!${brTarget} && ${brWhen} === 'error' }",
+						press: function () {
+							var sPath = fnPath();
+							that._oModel.setProperty(sPath + "/brTarget", null);
+							that._oModel.setProperty(sPath + "/brTargetLabel", "");
+							that._markDirty();
+						} }),
 					new Button("fioriGuideEditorBranchPick", { text: this.t("editor.cond.pick"), type: "Transparent", icon: "sap-icon://touch",
 						press: this._pickBranchTarget.bind(this) }),
 					new Button("fioriGuideEditorBranchSame", { text: this.t("editor.cond.sameAsStep"), type: "Transparent",
@@ -2060,6 +2084,13 @@ sap.ui.define([
 				value: "{brValue}",
 				valueLiveUpdate: true,
 				placeholder: this.t("editor.cond.valuePlaceholder"),
+				liveChange: fnChange
+			}),
+			new Input("fioriGuideEditorBranchErrText", {
+				visible: "{= ${brWhen} === 'error' }",
+				value: "{brErrText}",
+				valueLiveUpdate: true,
+				placeholder: this.t("editor.error.textPlaceholder"),
 				liveChange: fnChange
 			}),
 			new Select("fioriGuideEditorBranchAction", {
