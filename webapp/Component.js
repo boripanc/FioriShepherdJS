@@ -390,13 +390,15 @@ sap.ui.define([
 							that.openEditor();
 						}
 					}));
-					aButtons.push(new Button("fioriShepherdGuideManagerEntry", {
-						text: that._oBundle.getText("guideManager"),
-						icon: "sap-icon://list",
-						press: function () {
-							that.openGuideManager();
-						}
-					}));
+					if (that._oConfig.guideManagerUrl) {
+						aButtons.push(new Button("fioriShepherdGuideManagerEntry", {
+							text: that._oBundle.getText("guideManager"),
+							icon: "sap-icon://list",
+							press: function () {
+								that.openGuideManager();
+							}
+						}));
+					}
 				}
 				that._oActionSheet = new ActionSheet({
 					title: that._oBundle.getText("chooseTour"),
@@ -579,20 +581,14 @@ sap.ui.define([
 		},
 
 		/**
-		 * Opens the guide manager (admin/index.html of this BSP application) in a new tab: every
-		 * guide and template, step flow, publish and drafts, outside the app being explained.
+		 * Opens the guide manager, a separate web app (manager/ in the repository) hosted on its
+		 * own server, at config guideManagerUrl, in a new tab.
 		 */
 		openGuideManager: function () {
-			var sUrl = sap.ui.require.toUrl("fiori/shepherd/guide/admin/index.html");
-			var aParams = [];
-			if (this._oConfig.toursApiUrl !== undefined) {
-				aParams.push("toursApi=" + encodeURIComponent(this._oConfig.toursApiUrl || ""));
+			var sUrl = String(this._oConfig.guideManagerUrl || "");
+			if (sUrl) {
+				window.open(sUrl, "_blank", "noopener");
 			}
-			if (this._oConfig.toursUrl) {
-				aParams.push("toursUrl=" + encodeURIComponent(new URL(this._oConfig.toursUrl, window.location.href).toString()));
-			}
-			aParams.push("flp=" + encodeURIComponent(window.location.href.split("#")[0]));
-			window.open(sUrl + "?" + aParams.join("&"), "_blank", "noopener");
 		},
 
 		/** Opens (or closes) the tour editor; loads its code on first use. */

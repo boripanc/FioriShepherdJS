@@ -1,16 +1,14 @@
 /**
- * Where the guide manager gets guides from and puts them, the same places the plugin and its
- * editor use:
+ * Where the guide manager gets guides from and puts them:
  *   - the tour database (n8n, TourStore): published guides every user gets
- *   - drafts in this browser (DraftStore, localStorage): shared with the editor in the
- *     Launchpad when the manager is opened from the same server (it is part of the same BSP)
- *   - the deployed catalog file (index.json next to the plugin, or config toursUrl): read only
+ *   - drafts in this browser (DraftStore, localStorage, on the manager's server)
+ *   - optionally a deployed catalog file (config toursUrl, read only; its server must allow CORS)
  */
 sap.ui.define([
-	"../lib/TourStore",
-	"../lib/DraftStore",
-	"../lib/TourTemplate",
-	"../lib/Text"
+	"./lib/TourStore",
+	"./lib/DraftStore",
+	"./lib/TourTemplate",
+	"./lib/Text"
 ], function (TourStore, DraftStore, TourTemplate, Text) {
 	"use strict";
 

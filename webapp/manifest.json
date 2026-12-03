@@ -50,7 +50,8 @@
         "showAllTours": true,
         "resumeMinutes": 30,
         "enableEditor": true,
-        "editorUsers": ""
+        "editorUsers": "",
+        "guideManagerUrl": ""
       }
     }
   },

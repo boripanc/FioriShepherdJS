@@ -1,13 +1,37 @@
-// Guide manager (webapp/admin/index.html) against a mocked tour database API.
-// Start the dev server first (npm run serve), then: node scripts/admin-test.mjs
+// Guide manager (manager/, a separate web app) against a mocked tour database API.
+// Build it first (npm run build:manager), then: node scripts/admin-test.mjs
+// The test serves manager/dist itself on its own port, like a separate web server.
 import { createRequire } from "node:module";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import http from "node:http";
+import { extname, join, normalize } from "node:path";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 const API = "https://n8n.mock/webhook/fiori-guide";
-const ORIGIN = (process.env.BASE_URL || "http://localhost:8080/test/flpSandbox.html").replace(/\/test\/flpSandbox\.html.*$/, "");
-const BASE = ORIGIN + "/admin/index.html?toursApi=" + encodeURIComponent(API) + "&toursUrl=" + encodeURIComponent(ORIGIN + "/test/tours/");
+// a deployed index.json on another server (the SAP system), which allows CORS
+const SAP_TOURS = "https://sap.mock/sap/bc/ui5_ui5/sap/zfiori_guide/tours/";
+const DIST = "manager/dist";
+const PORT = Number(process.env.MANAGER_PORT || 8091);
+if (!existsSync(join(DIST, "index.html"))) {
+	console.error("manager/dist is missing: run npm run build:manager first");
+	process.exit(1);
+}
+const TYPES = { ".js": "text/javascript", ".json": "application/json", ".css": "text/css", ".html": "text/html",
+	".properties": "text/plain; charset=utf-8", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf" };
+const server = http.createServer(async (req, res) => {
+	const sPath = normalize(decodeURIComponent(new URL(req.url, "http://x").pathname)).replace(/^([/\\]|\.\.)+/, "") || "index.html";
+	try {
+		const body = await readFile(join(DIST, sPath));
+		res.writeHead(200, { "Content-Type": TYPES[extname(sPath)] || "application/octet-stream" });
+		res.end(body);
+	} catch (e) {
+		res.writeHead(404);
+		res.end();
+	}
+}).listen(PORT);
+const BASE = `http://localhost:${PORT}/index.html?toursApi=` + encodeURIComponent(API) + "&toursUrl=" + encodeURIComponent(SAP_TOURS);
 const SHOTS = "screenshots/admin";
 const KEY = "secret-key";
 mkdirSync(SHOTS, { recursive: true });
@@ -38,6 +62,15 @@ const saves = [];
 
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+await context.route(SAP_TOURS + "**", async (route) => {
+	const sFile = new URL(route.request().url()).pathname.split("/").pop();
+	try {
+		const body = await readFile(join("webapp/test/tours", sFile));
+		return route.fulfill({ status: 200, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }, body });
+	} catch (e) {
+		return route.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" } });
+	}
+});
 await context.route(API + "/**", async (route) => {
 	const req = route.request();
 	const url = new URL(req.url());
@@ -289,4 +322,5 @@ try {
 	failed = true;
 }
 await browser.close();
+server.close();
 process.exit(failed ? 1 : 0);

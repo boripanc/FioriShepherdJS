@@ -313,34 +313,57 @@ matter) to show it only to them. `enableEditor` can turn it off (`false`) or bri
 only with `?fiori-guide-editor=true` before the `#`).
 Drafts never leave the author's browser until they are published or exported, so the editor is safe to leave on: other users see nothing.
 
-## Guide manager (all guides and templates in one page)
+## Guide manager (separate application)
 
 ![Guide manager](docs/guide-manager.png)
 
-The guide manager is a page of its own, outside the apps, for looking after every guide and template:
+The guide manager is a web application of its own (folder `manager/`) for looking after every guide and template.
+It does not run in the Launchpad and does not need the SAP system: it talks to the same n8n tour database as the
+plugin, so it can be hosted on any web server (nginx, Apache, IIS, a container, SAP BTP, ...).
 
-- open it from the Guided Tour menu (**Manage all guides and templates**, shown to the same users as the editor), or
-  directly at `/sap/bc/ui5_ui5/sap/zfiori_guide/admin/index.html` on the Launchpad server (it is part of the
-  `ZFIORI_GUIDE` upload, nothing else to deploy);
-- the list shows every guide and template from the tour database, the deployed `index.json` and your drafts, with its
-  status (*Published*, *Changed, not published*, *Draft*, *Deployed with the plugin*), version and who changed it last.
-  Filter by guides, templates or not published, or search;
+What it does:
+
+- the list shows every guide and template in the tour database and your drafts, with status (*Published*,
+  *Changed, not published*, *Draft*), version and who changed it last. Filter by guides, templates or not published, or search;
 - **Flow** shows the steps in order with what each step does ("User types "VA01" and presses Enter", "Guide clicks the
   element", ...) and the app it moves to. Reorder with the arrows or by dragging, add message steps, duplicate or delete
   steps, and change a step in the same form as the editor (who does it, value, then, click first, auto next, wait,
-  skip, app). The element is shown as JSON; picking elements by clicking still needs the editor inside the app;
+  skip, app). The element is shown as JSON; picking elements by clicking still needs the editor in the Launchpad;
 - **Settings**: title, app, start page, in-app route, start by itself, listed, dimming, template on/off;
 - **Template keys** (templates): label and example value of each `{{key}}`, and **New guide from this template**;
 - **JSON**: the whole guide, to read or change by hand;
 - **Save draft**, **Publish** (with the same conflict check and version handling as the editor), **Unpublish**,
   **Discard draft**, **Delete draft**, **Duplicate**, **Export** / **Export all**, **Import**, **From template**, and
-  **Open in Launchpad** (the guide's start page or app).
+  **Open in Launchpad** (when `flpUrl` is set).
 
-Drafts are the same as the editor's: kept in this browser for this server, so a draft saved in the manager shows up in
-the Launchpad for you, and the other way round. The publishing key is shared with the editor too. **Settings** (gear
-icon) changes the tour database URL, the `index.json` folder, the Launchpad URL and the name saved as "changed by"
-(on the ABAP server it is your SAP user). Anyone who can open the page can read the guides, as with `index.json`;
-publishing still needs the publishing key. Locally: `http://localhost:8080/admin/index.html?toursUrl=../test/tours/`.
+### Build and host it
+
+```bash
+npm ci
+npm run build:manager          # manager/dist: the app plus the OpenUI5 runtime it needs (about 60 MB, no CDN needed)
+```
+
+Copy the content of `manager/dist` to the web server (or use the zip from the project's `deploy/` folder) and edit
+`config.json` there:
+
+| Key | Example | Meaning |
+|---|---|---|
+| `toursApiUrl` | `https://n8n.example.com/webhook/fiori-guide` | The tour database (same value as the plugin's `toursApiUrl`). |
+| `flpUrl` | `https://s4dev.example.com/sap/bc/ui2/flp` | Your Launchpad, for **Open in Launchpad**. Empty hides the button. |
+| `toursUrl` | `https://s4dev.example.com/sap/bc/ui5_ui5/sap/zfiori_guide/tours/` | Optional: also list a deployed `index.json` (read only). That server must allow CORS from the manager's host. |
+
+As a container: `docker build -t fiori-guide-manager manager && docker run -p 8080:80 fiori-guide-manager`
+(see `manager/Dockerfile`; mount your own `config.json`).
+
+The manager's host must be allowed by the n8n webhooks (they allow any origin by default; if you set *Allowed
+Origins*, add the manager's host). Anyone who can open the page can read the guides, like the plugin's users; publishing
+needs the publishing key. Drafts and the publishing key are kept in the author's browser on the manager's host, so
+they are separate from the drafts of the editor in the Launchpad: publish a guide to work on it in the other one.
+
+To link it from the Launchpad, set the plugin parameter `guideManagerUrl` to the manager's address: the Guided Tour
+menu then shows **Manage all guides and templates** to the users who get the editor.
+
+Locally: `npm run serve:manager` and open `http://localhost:8081/index.html` (`?toursApi=<url>` overrides `config.json`).
 
 ## Tours in a database (n8n)
 
@@ -667,6 +690,7 @@ Defaults are in `manifest.json` (`sap.ui5/config/fioriGuide`). The Launchpad can
 | `resumeMinutes` | `30` | How long a paused or interrupted tour can be continued (in this browser tab). |
 | `enableEditor` | `true` | Tour editor in the Guided Tour menu: `true`, `false`, or `"url"` (only with `?fiori-guide-editor=true`). |
 | `editorUsers` | `""` | Comma-separated SAP user IDs that get the editor. Empty or `*`: every user. |
+| `guideManagerUrl` | `""` | Address of the [guide manager](#guide-manager-separate-application); adds **Manage all guides and templates** to the menu of editor users. |
 
 ## Starting tours from an app
 
@@ -694,7 +718,6 @@ webapp/
   lib/DraftStore.js         editor drafts in localStorage
   lib/TourTemplate.js       tour templates: {{key}} placeholders, filling them in for a new guide
   lib/editor/               tour editor (loaded on demand): TourEditor, ElementPicker, SelectorBuilder
-  admin/                    guide manager page (index.html, Admin, GuideSource, StepForm), not in Component-preload
   lib/thirdparty/           bundled ShepherdJS (generated, see below)
   css/guide.css             Fiori theme for the popups
   css/editor.css            editor panel and element picker
@@ -711,7 +734,9 @@ scripts/gui-strict-test.mjs Playwright test of a T-code step against a stricter 
 scripts/sales-order-test.mjs Playwright test that plays the VA01 sales order tour on the SAP GUI mock
 scripts/template-test.mjs   Playwright test of tour templates (Make key, From template, hidden from users)
 scripts/edit-published-test.mjs Playwright test of editing and re-publishing published guides
-scripts/admin-test.mjs      Playwright test of the guide manager page against a mocked tour database
+scripts/admin-test.mjs      Playwright test of the guide manager (built app on its own port) against a mocked tour database
+manager/                    guide manager, a separate web app (Admin, GuideSource, StepForm, config.json, Dockerfile)
+scripts/build-manager.mjs   builds manager/dist (shared modules from webapp/lib + OpenUI5 runtime)
 ```
 
 ## ShepherdJS version and license
