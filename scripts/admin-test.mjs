@@ -1,11 +1,11 @@
 // Guide manager (manager/, a separate web app) against a mocked tour database API.
 // Build it first (npm run build:manager), then: node scripts/admin-test.mjs
-// The test serves manager/dist itself on its own port, like a separate web server.
+// The test starts the built server (manager/dist/server.mjs, what npm start runs) on its own port.
 import { createRequire } from "node:module";
 import { mkdirSync, existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import http from "node:http";
-import { extname, join, normalize } from "node:path";
+import { spawn } from "node:child_process";
+import { join } from "node:path";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -18,19 +18,14 @@ if (!existsSync(join(DIST, "index.html"))) {
 	console.error("manager/dist is missing: run npm run build:manager first");
 	process.exit(1);
 }
-const TYPES = { ".js": "text/javascript", ".json": "application/json", ".css": "text/css", ".html": "text/html",
-	".properties": "text/plain; charset=utf-8", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf" };
-const server = http.createServer(async (req, res) => {
-	const sPath = normalize(decodeURIComponent(new URL(req.url, "http://x").pathname)).replace(/^([/\\]|\.\.)+/, "") || "index.html";
+// the manager's own server (npm start), on its own port like a separate web server
+const server = spawn(process.execPath, [join(DIST, "server.mjs")], { env: Object.assign({}, process.env, { PORT: String(PORT) }), stdio: "ignore" });
+for (let i = 0; i < 50; i++) {
 	try {
-		const body = await readFile(join(DIST, sPath));
-		res.writeHead(200, { "Content-Type": TYPES[extname(sPath)] || "application/octet-stream" });
-		res.end(body);
-	} catch (e) {
-		res.writeHead(404);
-		res.end();
-	}
-}).listen(PORT);
+		if ((await fetch(`http://localhost:${PORT}/health`)).ok) break;
+	} catch (e) { /* not up yet */ }
+	await new Promise((r) => setTimeout(r, 200));
+}
 const BASE = `http://localhost:${PORT}/index.html?toursApi=` + encodeURIComponent(API) + "&toursUrl=" + encodeURIComponent(SAP_TOURS);
 const SHOTS = "screenshots/admin";
 const KEY = "secret-key";
@@ -322,5 +317,5 @@ try {
 	failed = true;
 }
 await browser.close();
-server.close();
+server.kill();
 process.exit(failed ? 1 : 0);

@@ -1,5 +1,5 @@
 {
-  "$comment": "Guide manager settings for this server. toursApiUrl: n8n webhook base of the tour database. flpUrl: your Launchpad (for Open in Launchpad). toursUrl: optional folder of a deployed index.json (needs CORS on that server). Authors can override these in Settings, per browser.",
+  "$comment": "Guide manager settings for this server (environment variables TOURS_API_URL, FLP_URL, TOURS_URL override them when started with npm start). toursApiUrl: n8n webhook base of the tour database. flpUrl: your Launchpad (for Open in Launchpad). toursUrl: optional folder of a deployed index.json (needs CORS on that server). Authors can override these in Settings, per browser.",
   "toursApiUrl": "https://n8n.teddybiere.info/webhook/fiori-guide",
   "flpUrl": "",
   "toursUrl": ""
