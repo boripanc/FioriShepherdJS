@@ -1,8 +1,9 @@
 /**
- * Guide manager: a page outside the Launchpad apps where authors see every guide and template,
- * change their flow (step order and what each step does), settings and template keys, and
- * publish, unpublish or discard drafts. It uses the same tour database (n8n) and the same
- * drafts as the editor in the Launchpad, so both can be used side by side on one server.
+ * Guide manager: an application of its own (hosted on any web server, not in the Launchpad)
+ * where authors see every guide and template, change their flow (step order and what each step
+ * does), settings and template keys, and publish, unpublish or discard drafts. It uses the same
+ * tour database (n8n) as the plugin. Its drafts stay in the author's browser on the manager's
+ * server until they are published.
  *
  * Picking elements on a screen still needs the editor in the Launchpad (it has to run inside
  * the app); here a step's element is shown and can be changed as JSON.
@@ -51,10 +52,10 @@ sap.ui.define([
 	"sap/ui/core/HTML",
 	"sap/ui/core/dnd/DragDropInfo",
 	"sap/ui/Device",
-	"../lib/TourStore",
-	"../lib/TourTemplate",
-	"../lib/Text",
-	"../lib/editor/TourImport",
+	"./lib/TourStore",
+	"./lib/TourTemplate",
+	"./lib/Text",
+	"./lib/editor/TourImport",
 	"./GuideSource",
 	"./StepForm"
 ], function (JSONModel, ResourceModel, SplitApp, Page, Title, Button, Label, Input, TextArea, CheckBox, Select, SearchField,
@@ -115,7 +116,7 @@ sap.ui.define([
 	 */
 	function Admin(oDefaults) {
 		this._oDefaults = oDefaults;
-		this._oBundle = new ResourceModel({ bundleName: "fiori.shepherd.guide.admin.i18n.i18n",
+		this._oBundle = new ResourceModel({ bundleName: "fiori.guide.manager.i18n.i18n",
 			supportedLocales: [""], fallbackLocale: "" });
 		this._oModel = new JSONModel({
 			config: {},
@@ -339,7 +340,7 @@ sap.ui.define([
 				content: [
 					new ObjectStatus("gmDirty", { text: "{i18n>unsaved}", state: "Warning", icon: "sap-icon://edit", visible: "{= !!${/cur/dirty} }" }),
 					new ToolbarSpacer(),
-					new Button("gmOpenFlp", { text: "{i18n>openFlp}", icon: "sap-icon://action", press: function () {
+					new Button("gmOpenFlp", { text: "{i18n>openFlp}", icon: "sap-icon://action", visible: "{= !!${/config/flpUrl} }", press: function () {
 						that.openInLaunchpad();
 					} }),
 					new Button("gmExport", { text: "{i18n>export}", icon: "sap-icon://download", press: function () {

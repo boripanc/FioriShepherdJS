@@ -1,0 +1,3 @@
+# copied from ../webapp/lib by scripts/build-manager.mjs
+webapp/lib/
+dist/
