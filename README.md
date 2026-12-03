@@ -13,6 +13,9 @@ powered by [ShepherdJS](https://github.com/shepherd-pro/shepherd).
   because Launchpad-generated DOM ids are long and unstable.
 - **Interactive steps.** A step can wait for the user to click the highlighted element (`advanceOn`), wait for a
   dialog to open (`waitFor`) and skip itself when its element isn't on screen (`skipIfMissing`).
+- **Steps that follow a condition.** A step can be shown only when a field has a value, the user entered a value
+  in an earlier step, an element is on screen, the page matches or the user is one of a list (`showIf`), so one
+  guide can follow different paths (see [Steps that follow a condition](#steps-that-follow-a-condition)).
 - **Follows the user.** Steps with a Next button also go on when the user does the step directly in the app
   (clicks the element, enters the value, opens the next screen), see [Following the user](#following-the-user).
 - **Tours across apps and reloads.** A tour can start on the Launchpad home page, go on in an app and end in
@@ -497,6 +500,43 @@ Steps with `advanceOn`, `expectValue`, `tcode`, `fillValue` or `autoClick` keep 
 **In the editor:** on a step where the user does it with no value and *Then: Nothing more*, untick *Also continue when the user does this step
 directly in the app*.
 
+## Steps that follow a condition
+
+One guide can follow different paths: give a step a condition (`showIf`), and the step is shown only when the
+condition holds; otherwise the guide skips it (going forward or with Back). Typical use: the user picks an order
+type in step 3; steps 4 to 6 are only for type `OR`, steps 7 to 9 only for the other types, and step 10 is for
+everyone again.
+
+```json
+{ "id": "orderType", "title": "Order type", "text": "Enter the order type.", "target": { "frame": true, "selector": "[title='Sales Document Type']" } },
+{ "title": "Standard order", "text": "...", "showIf": { "step": "orderType", "value": "OR" } },
+{ "title": "Other orders", "text": "...", "showIf": { "step": "orderType", "value": "OR", "not": true } },
+{ "title": "Error message", "text": "...", "target": { "controlType": "sap.m.Dialog" }, "showIf": { "element": { "controlType": "sap.m.Dialog" } } }
+```
+
+| Condition | The step is shown when |
+|---|---|
+| `{ "step": "orderType", "value": "OR" }` | the field of an earlier step (its `id`, or its number counted from 1) had this value when the user left that step. Works after the screen changed, also in SAP GUI for HTML and after moving to another app or reloading. |
+| `{ "field": <target>, "value": "OR" }` | the field on the screen has this value now. |
+| `{ "element": <target> }` | the element is on screen (e.g. a dialog or message that only appears sometimes). |
+| `{ "route": "^SalesOrder-manage&/SalesOrder\\(" }` | the address after `#` matches this regular expression (app, in-app route, parameters such as `sap-ui2-tcode=VA01`). |
+| `{ "user": ["BIERE", "JSMITH"] }` | the SAP user is one of these. |
+| `{ "any": [ ... ] }` | at least one of the conditions holds. A list `[ ... ]` means all of them. |
+
+- `"not": true` on any condition turns it around (e.g. `"value": "OR", "not": true` = anything but `OR`).
+- `value` works like `expectValue`: upper/lower case and surrounding spaces don't matter, a list means any of
+  them, and `"/^Z/"` is a regular expression. Without `value`, a field or step condition means "has any value";
+  `"value": ""` means "is empty".
+- Targets are the same as step targets (see [Targets](#targets)), including SAP GUI fields (`"frame": true`).
+- The plugin gives the screen up to 1 second to show the field or element (`"wait": 2000` on the condition, or
+  `showIfWait` on the step, changes that).
+- In the [tour editor](#tour-editor-no-json-needed), **Show this step** at the end of the step form sets the
+  condition: *Always*, *Only when an earlier step's value ...* (pick the step, *is* / *is NOT*, values separated
+  by commas), *Only when a field on the screen ...*, *Only when an element is (NOT) on the screen* (**Pick** the
+  element, or use **This step's element**), *Only on pages whose address matches ...*, *Only for these users*, or
+  a JSON condition. Steps with a condition get a branch icon in the step list. The guide manager keeps conditions
+  when it saves a step but doesn't show them yet.
+
 ## Ready-made tour: creating a sales order (VA01)
 
 [`test/tours/sales-order-gui.json`](webapp/test/tours/sales-order-gui.json) guides a user through a standard sales order in
@@ -638,6 +678,8 @@ A steps file:
 | `position` | `top`, `bottom`, `left`, `right`, optionally with `-start` / `-end`, or `auto`. Default `bottom`. |
 | `waitFor` | Milliseconds to wait for the target to appear (default 5000). If it never appears, the step is shown centered. |
 | `skipIfMissing` | `true` skips the step when its target is not on screen. |
+| `showIf` | Condition: the step is shown only when it holds, otherwise skipped. See [Steps that follow a condition](#steps-that-follow-a-condition). |
+| `showIfWait` | Milliseconds to wait for `showIf` to become true (default 1000). |
 | `advanceOn` | `"click"` (or another DOM event): go to the next step when the user does this on the target. The Next button is hidden unless `showNext: true`. With `expectValue`: `"enter"` (default) or `"input"`. |
 | `expectValue` | The user must type this into the target field, e.g. `"VA01"`. See [transaction codes](#guiding-users-to-type-a-transaction-code). |
 | `fillValue` | The guide types this into the target field for the user. See [steps the guide does](#steps-the-guide-does-for-the-user). |
@@ -717,7 +759,8 @@ webapp/
   lib/ShepherdLoader.js     lazy-loads ShepherdJS and its CSS
   lib/DraftStore.js         editor drafts in localStorage
   lib/TourTemplate.js       tour templates: {{key}} placeholders, filling them in for a new guide
-  lib/editor/               tour editor (loaded on demand): TourEditor, ElementPicker, SelectorBuilder
+  lib/StepCondition.js      step conditions (showIf): field / earlier step value, element, route, user
+  lib/editor/               tour editor (loaded on demand): TourEditor, ElementPicker, SelectorBuilder, ConditionForm
   lib/thirdparty/           bundled ShepherdJS (generated, see below)
   css/guide.css             Fiori theme for the popups
   css/editor.css            editor panel and element picker
@@ -734,6 +777,7 @@ scripts/gui-strict-test.mjs Playwright test of a T-code step against a stricter 
 scripts/sales-order-test.mjs Playwright test that plays the VA01 sales order tour on the SAP GUI mock
 scripts/template-test.mjs   Playwright test of tour templates (Make key, From template, hidden from users)
 scripts/edit-published-test.mjs Playwright test of editing and re-publishing published guides
+scripts/conditions-test.mjs Playwright test of steps that follow a condition (paths, Back, editor fields)
 scripts/admin-test.mjs      Playwright test of the guide manager (built app on its own port) against a mocked tour database
 manager/                    guide manager, a separate web app (Admin, GuideSource, StepForm, config.json, Dockerfile)
 scripts/build-manager.mjs   builds manager/dist (shared modules from webapp/lib + OpenUI5 runtime)

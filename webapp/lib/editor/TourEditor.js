@@ -52,11 +52,12 @@ sap.ui.define([
 	"../StartPage",
 	"sap/m/FlexItemData",
 	"./TourImport",
-	"../TourTemplate"
+	"../TourTemplate",
+	"./ConditionForm"
 ], function (JSONModel, Page, Bar, Title, Button, Label, Input, TextArea, CheckBox, Select, List, CustomListItem,
 	HBox, VBox, MText, ObjectStatus, Toolbar, ToolbarSpacer, OverflowToolbar, MessageToast, MessageBox, MessageStrip, Dialog, Item, Icon,
 	includeStylesheet, Text, TargetResolver, ElementPicker, SelectorBuilder, DraftStore, AppMatch, StartPage, FlexItemData, TourImport,
-	TourTemplate) {
+	TourTemplate, ConditionForm) {
 	"use strict";
 
 	var NEW_TOUR_KEY = "__new";
@@ -101,7 +102,7 @@ sap.ui.define([
 	function newStepFields(oTarget) {
 		var bOkCode = !!(oTarget && oTarget.webgui === "okcode");
 		return { position: bOkCode ? "bottom-start" : "bottom", doer: "user", value: "", then: bOkCode ? "enter" : "none",
-			tcode: bOkCode, followUser: true, autoNext: "", clickFirst: false };
+			tcode: bOkCode, followUser: true, autoNext: "", clickFirst: false, condKind: "always" };
 	}
 
 	/** Which "the step continues when ..." sentence the editor shows. */
@@ -354,7 +355,7 @@ sap.ui.define([
 					autoNext: Number(oStep.autoNext) > 0 ? String(oStep.autoNext) : "",
 					targetLabel: oStep.target ? that._describeTarget(oStep.target) : that.t("editor.noTarget"),
 					quality: oStep.target ? (oFound ? "found" : "missing") : "none"
-				});
+				}, ConditionForm.fromCondition(oStep.showIf, that._describeTarget.bind(that)));
 			})
 		};
 	};
@@ -437,6 +438,12 @@ sap.ui.define([
 										} }, maxLines: 1 }).addStyleClass("fioriGuideEditorStepTarget")
 									]
 								}).addStyleClass("fioriGuideEditorStepText"),
+								// the step is shown only when its condition holds
+								new Icon({
+									src: "sap-icon://split",
+									visible: "{= !!${condKind} && ${condKind} !== 'always' }",
+									tooltip: that.t("editor.cond.listTooltip")
+								}).addStyleClass("fioriGuideEditorCondIcon"),
 								new Icon({
 									src: { parts: ["quality", "doer", "value", "then"], formatter: function (sQuality, sDoer, sValue, sThen) {
 										if (sQuality === "missing" || sQuality === "fragile") {
@@ -592,7 +599,7 @@ sap.ui.define([
 					visible: "{= ${quality} === 'none' || !(${doer} === 'guide' && (${then} === 'click' || (${then} === 'enter' && !!${value}))) }",
 					liveChange: this._markDirty.bind(this)
 				})
-			]
+			].concat(this._createConditionControls())
 		}).addStyleClass("fioriGuideEditorStepForm");
 
 		this._oPage = new Page({
@@ -812,6 +819,7 @@ sap.ui.define([
 			this._oStepList.removeSelections(true);
 			return;
 		}
+		this._oModel.setProperty("/condSteps", this._earlierSteps(iIndex));
 		this._oStepForm.bindElement("/tour/steps/" + iIndex);
 		var oItem = this._oStepList.getItems()[iIndex];
 		if (oItem) {
@@ -1075,7 +1083,12 @@ sap.ui.define([
 			if (fAutoNext > 0 && !(oOut.autoClick || oOut.pressEnter)) {
 				oOut.autoNext = Math.round(fAutoNext * 10) / 10;
 			}
-			["waitFor", "skipIfMissing", "canClickTarget", "classes", "showNext", "expectHint", "blockWrongValue", "actionDelay"].forEach(function (sKey) {
+			// shown only when this holds (one guide, different paths)
+			var vShowIf = ConditionForm.toCondition(oStep, oStep.showIf);
+			if (vShowIf !== undefined) {
+				oOut.showIf = vShowIf;
+			}
+			["waitFor", "skipIfMissing", "canClickTarget", "classes", "showNext", "expectHint", "blockWrongValue", "actionDelay", "showIfWait"].forEach(function (sKey) {
 				if (oStep[sKey] !== undefined && oStep[sKey] !== null) {
 					oOut[sKey] = oStep[sKey];
 				}
@@ -1682,6 +1695,199 @@ sap.ui.define([
 	/* ---------------------------------------------------------------------- */
 
 	/** The keys of a template with their label and example value (shown while "template" is on). */
+	/* ---------------------------------------------------------------------- */
+	/* Step conditions ("showIf"): one guide, different paths                   */
+	/* ---------------------------------------------------------------------- */
+
+	/** Form fields for "Show this step only when ...", bound to the selected step. */
+	TourEditor.prototype._createConditionControls = function () {
+		var that = this;
+		var fnChange = this._markDirty.bind(this);
+		var fnKindChange = function () {
+			that._markDirty();
+			// "the value from step ...": preselect the step just before this one
+			var oCtx = that._oStepForm.getBindingContext();
+			var oStep = oCtx && oCtx.getObject();
+			var aEarlier = that._oModel.getProperty("/condSteps") || [];
+			if (oStep && oStep.condKind === "step" && !oStep.condStep && aEarlier.length) {
+				that._setConditionStep(aEarlier[aEarlier.length - 1].key);
+			}
+		};
+		var bValueKinds = "{= ${condKind} === 'step' || ${condKind} === 'field' }";
+		var bTargetKinds = "{= ${condKind} === 'field' || ${condKind} === 'element' || ${condKind} === 'noElement' }";
+		return [
+			new Label({ text: this.t("editor.cond.label"), wrapping: true, labelFor: "fioriGuideEditorCondKind" }).addStyleClass("sapUiSmallMarginTop"),
+			new Select("fioriGuideEditorCondKind", {
+				width: "100%",
+				selectedKey: "{condKind}",
+				change: fnKindChange,
+				items: ConditionForm.KINDS.map(function (sKind) {
+					return new Item({ key: sKind, text: that.t("editor.cond.kind." + sKind) });
+				})
+			}),
+			new Select("fioriGuideEditorCondStep", {
+				width: "100%",
+				visible: "{= ${condKind} === 'step' }",
+				selectedKey: "{condStep}",
+				forceSelection: false,
+				change: function (oEvent) {
+					that._setConditionStep(oEvent.getParameter("selectedItem").getKey());
+				},
+				items: { path: "/condSteps", template: new Item({ key: "{key}", text: "{text}" }), templateShareable: false }
+			}),
+			new MText({ text: this.t("editor.cond.noEarlierStep"), visible: { parts: ["condKind", "/condSteps"], formatter: function (sKind, aSteps) {
+				return sKind === "step" && !(aSteps && aSteps.length);
+			} } })
+				.addStyleClass("fioriGuideEditorContinues"),
+			new HBox({
+				alignItems: "Center",
+				visible: bTargetKinds,
+				items: [
+					new ObjectStatus({
+						text: { path: "condTargetLabel", formatter: function (sLabel) {
+							return sLabel || that.t("editor.cond.noTarget");
+						} },
+						icon: "sap-icon://cursor-arrow",
+						state: "{= ${condTarget} ? 'Success' : 'Warning' }"
+					}).addStyleClass("fioriGuideEditorTarget"),
+					new Button("fioriGuideEditorCondPick", { text: this.t("editor.cond.pick"), type: "Transparent", icon: "sap-icon://touch",
+						press: this._pickConditionTarget.bind(this) }),
+					new Button("fioriGuideEditorCondSame", { text: this.t("editor.cond.sameAsStep"), type: "Transparent",
+						visible: "{= !!${target} }",
+						press: function () {
+							var oCtx = that._oStepForm.getBindingContext();
+							var oStep = oCtx && oCtx.getObject();
+							if (oStep && oStep.target) {
+								that._oModel.setProperty(oCtx.getPath() + "/condTarget", oStep.target);
+								that._oModel.setProperty(oCtx.getPath() + "/condTargetLabel", oStep.targetLabel || that._describeTarget(oStep.target));
+								that._markDirty();
+							}
+						} })
+				]
+			}),
+			new Select("fioriGuideEditorCondNot", {
+				width: "100%",
+				visible: bValueKinds,
+				selectedKey: "{= ${condNot} ? 'not' : 'is' }",
+				change: function (oEvent) {
+					var oCtx = that._oStepForm.getBindingContext();
+					that._oModel.setProperty(oCtx.getPath() + "/condNot", oEvent.getParameter("selectedItem").getKey() === "not");
+					that._markDirty();
+				},
+				items: [
+					new Item({ key: "is", text: this.t("editor.cond.is") }),
+					new Item({ key: "not", text: this.t("editor.cond.isNot") })
+				]
+			}),
+			new Input("fioriGuideEditorCondValue", {
+				visible: bValueKinds,
+				value: "{condValue}",
+				valueLiveUpdate: true,
+				placeholder: this.t("editor.cond.valuePlaceholder"),
+				liveChange: fnChange
+			}),
+			new Input("fioriGuideEditorCondRoute", {
+				visible: "{= ${condKind} === 'route' }",
+				value: "{condRoute}",
+				valueLiveUpdate: true,
+				placeholder: this.t("editor.cond.routePlaceholder"),
+				liveChange: fnChange
+			}),
+			new Button("fioriGuideEditorCondRouteHere", { text: this.t("editor.cond.routeHere"), type: "Transparent", icon: "sap-icon://map",
+				visible: "{= ${condKind} === 'route' }",
+				press: function () {
+					var oCtx = that._oStepForm.getBindingContext();
+					var sHash = String(window.location.hash || "").replace(/^#/, "").split("?")[0].split("&/")[0];
+					that._oModel.setProperty(oCtx.getPath() + "/condRoute", "^" + escapeRegex(sHash));
+					that._markDirty();
+				} }),
+			new Input("fioriGuideEditorCondUsers", {
+				visible: "{= ${condKind} === 'user' }",
+				value: "{condUsers}",
+				valueLiveUpdate: true,
+				placeholder: this.t("editor.cond.usersPlaceholder"),
+				liveChange: fnChange
+			}),
+			new TextArea("fioriGuideEditorCondJson", {
+				visible: "{= ${condKind} === 'custom' }",
+				value: "{condJson}",
+				rows: 5,
+				width: "100%",
+				valueLiveUpdate: true,
+				valueState: { parts: ["condKind", "condJson"], formatter: function (sKind, sJson) {
+					return ConditionForm.jsonError({ condKind: sKind, condJson: sJson }) ? "Error" : "None";
+				} },
+				valueStateText: this.t("editor.cond.jsonError"),
+				liveChange: fnChange
+			}),
+			new MText("fioriGuideEditorCondHint", {
+				visible: "{= !!${condKind} && ${condKind} !== 'always' }",
+				text: { path: "condKind", formatter: function (sKind) {
+					return sKind && sKind !== "always" ? that.t("editor.cond.hint." + sKind) : "";
+				} }
+			}).addStyleClass("fioriGuideEditorContinues sapUiTinyMarginTop")
+		];
+	};
+
+	/**
+	 * Steps before iIndex, for "the value from step ...". Keys are step ids (a step without one
+	 * gets it when it is chosen, so moving steps later doesn't change what is checked).
+	 */
+	TourEditor.prototype._earlierSteps = function (iIndex) {
+		var that = this;
+		return this._steps().slice(0, Math.max(iIndex, 0)).map(function (oStep, i) {
+			return {
+				key: oStep.id || "step-" + (i + 1),
+				text: that.t("editor.cond.stepItem", [i + 1, oStep.title || that.t("editor.untitled")])
+					+ (oStep.target && oStep.quality !== "none" ? "" : " " + that.t("editor.cond.stepNoField"))
+			};
+		});
+	};
+
+	/** Sets the step whose value the selected step checks, and gives that step a fixed id. */
+	TourEditor.prototype._setConditionStep = function (sKey) {
+		var iIndex = this._oModel.getProperty("/selectedStep");
+		var aSteps = this._steps();
+		var aEarlier = this._earlierSteps(iIndex);
+		var iRef = aEarlier.map(function (o) {
+			return o.key;
+		}).indexOf(sKey);
+		if (iRef >= 0 && !aSteps[iRef].id) {
+			// a step id that no other step has
+			var mUsed = {};
+			aSteps.forEach(function (oStep) {
+				if (oStep.id) {
+					mUsed[oStep.id] = true;
+				}
+			});
+			var sId = sKey;
+			for (var n = 2; mUsed[sId]; n++) {
+				sId = sKey + "-" + n;
+			}
+			this._oModel.setProperty("/tour/steps/" + iRef + "/id", sId);
+			sKey = sId;
+			this._oModel.setProperty("/condSteps", this._earlierSteps(iIndex));
+		}
+		this._oModel.setProperty("/tour/steps/" + iIndex + "/condStep", sKey);
+		this._markDirty();
+	};
+
+	/** Picks the field / element the condition looks at. */
+	TourEditor.prototype._pickConditionTarget = function () {
+		var that = this;
+		var iIndex = this._oModel.getProperty("/selectedStep");
+		this._pick().then(function (oPick) {
+			if (!oPick) {
+				return;
+			}
+			var sPath = "/tour/steps/" + iIndex;
+			that._oModel.setProperty(sPath + "/condTarget", oPick.target);
+			that._oModel.setProperty(sPath + "/condTargetLabel", oPick.label);
+			that._markDirty();
+			that._showStep(iIndex);
+		});
+	};
+
 	TourEditor.prototype._createTemplatePanel = function () {
 		var that = this;
 		return new VBox("fioriGuideEditorTemplatePanel", {

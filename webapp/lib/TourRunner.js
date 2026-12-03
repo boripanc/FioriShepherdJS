@@ -8,6 +8,10 @@
  *   position       "top" | "bottom" | "left" | "right" (+ "-start" / "-end"), "auto"; default "bottom"
  *   waitFor        ms to wait for the target to appear (default 5000)
  *   skipIfMissing  skip the step when the target is not on screen
+ *   showIf         condition: the step is shown only when it holds, otherwise skipped, so one
+ *                  tour can follow different paths (field value, value entered in an earlier
+ *                  step, element on screen, URL route, user; see StepCondition)
+ *   showIfWait     ms to wait for showIf to become true (default 1000)
  *   advanceOn      "click" (or another DOM event): go to the next step when the user does this on the target;
  *                  with expectValue: "enter" (default) or "input" (as soon as the value is right)
  *   expectValue    the user must type this into the target field, e.g. "VA01" (see InputCheck)
@@ -62,8 +66,9 @@ sap.ui.define([
 	"./AppMatch",
 	"./StepAction",
 	"./FollowUser",
-	"./EscapeKey"
-], function (ShepherdLoader, TargetResolver, Text, FrameProxy, InputCheck, AppMatch, StepAction, FollowUser, EscapeKey) {
+	"./EscapeKey",
+	"./StepCondition"
+], function (ShepherdLoader, TargetResolver, Text, FrameProxy, InputCheck, AppMatch, StepAction, FollowUser, EscapeKey, StepCondition) {
 	"use strict";
 
 	var RUNNING_CLASS = "fioriGuideTourRunning"; // on <body> while a tour is on the screen
@@ -75,6 +80,9 @@ sap.ui.define([
 
 	function TourRunner(mSettings) {
 		this._oBundle = mSettings.bundle;
+		this._fnUserId = mSettings.getUserId || function () {
+			return "";
+		};
 		this._oTour = null;
 		this._oRun = null;
 		this._iStarting = 0;
@@ -139,6 +147,14 @@ sap.ui.define([
 		return this._iStarting > 0 || this.isActive();
 	};
 
+	/**
+	 * Values the user had in the fields of the steps so far, by step id and by step number
+	 * (counted from 1), for "showIf": { "step": ... } conditions.
+	 */
+	TourRunner.prototype.getValues = function () {
+		return Object.assign({}, this._oRun && this._oRun.values);
+	};
+
 	TourRunner.prototype.cancel = function () {
 		if (this._oTour && this._oTour.isActive()) {
 			this._oTour.cancel();
@@ -171,6 +187,7 @@ sap.ui.define([
 	 *        Next, so it is fine to open that app for them
 	 * @param {function(): object} [mOptions.getContext] where the user is now (AppContext)
 	 * @param {number} [mOptions.startAt] index of the first step to show (resuming a tour)
+	 * @param {object} [mOptions.values] field values of earlier steps (resuming a tour, see getValues)
 	 * @returns {Promise<object>} the Shepherd tour once started
 	 */
 	TourRunner.prototype.start = function (oDef, mOptions) {
@@ -209,6 +226,8 @@ sap.ui.define([
 				skipBefore: iStartAt, // steps before this are skipped (once) when resuming
 				resumed: iStartAt > 0 || !!mOptions.resumed,
 				lastShown: -1,
+				values: Object.assign({}, mOptions.values),
+				userId: that._fnUserId,
 				waiting: false,
 				pausing: false,
 				navigateOnPause: false,
@@ -383,6 +402,40 @@ sap.ui.define([
 			});
 		}
 
+		/**
+		 * Keeps what is in the step's field for later "showIf": { "step": ... } conditions. Read
+		 * while the user types too, because Enter often replaces the screen before the step ends.
+		 */
+		function rememberValue(oInputIn) {
+			var oInput = oInputIn || (oFound && oFound.isConnected !== false ? InputCheck.inputOf(oFound) : null);
+			if (!oInput || oInput.isConnected === false) {
+				return;
+			}
+			var sValue = InputCheck.valueOf(oInput);
+			oRun.values[String(iIndex + 1)] = sValue;
+			if (oStep.id) {
+				oRun.values[String(oStep.id)] = sValue;
+			}
+		}
+
+		function watchValue() {
+			var oInput = oFound && InputCheck.inputOf(oFound);
+			if (!oInput) {
+				return;
+			}
+			var fnRemember = function () {
+				rememberValue(oInput);
+			};
+			rememberValue(oInput);
+			["input", "change", "keydown", "keyup", "blur"].forEach(function (sEvent) {
+				listen(oInput, sEvent, fnRemember);
+			});
+			var iWatch = setInterval(fnRemember, 500); // values set by the app or the guide
+			aCleanup.push(function () {
+				clearInterval(iWatch);
+			});
+		}
+
 		var aButtons = [];
 		// going back into another app would only make the tour disappear
 		if (iIndex > 0 && sameApp(oRun.apps[iIndex - 1], oRun.apps[iIndex])) {
@@ -462,6 +515,7 @@ sap.ui.define([
 			oLabel.textContent = oBundle.getText(sAdvanceEvent === "enter" ? "clickTypeThenEnter" : "clickTypeThis");
 
 			function attach(bFocus) {
+				rememberValue(oInput);
 				oLabel.textContent = oBundle.getText(sAdvanceEvent === "enter" ? "typeThenEnter" : "typeThis");
 
 				function isRight() {
@@ -482,6 +536,7 @@ sap.ui.define([
 						return; // e.g. Enter fires "change": keep the "wrong value" hint
 					}
 					sLast = sNow;
+					rememberValue(oInput);
 					refresh(false);
 					if (String(sLast || "").trim()) {
 						bWasRight = isRight();
@@ -717,6 +772,7 @@ sap.ui.define([
 				show: function () {
 					oRun.lastShown = iIndex;
 					oRun.resumed = false;
+					watchValue();
 					var oStepEl = this.getElement();
 					var oFooter = oStepEl && oStepEl.querySelector(".shepherd-footer");
 					if (oFooter && iCount > 1) {
@@ -754,7 +810,10 @@ sap.ui.define([
 						setTimeout(goOn, 0); // nothing to click on: do not leave the user without a button
 					}
 				},
-				hide: cleanUp,
+				hide: function () {
+					rememberValue();
+					cleanUp();
+				},
 				// the tour ended (Esc, close button, done): Shepherd destroys the steps without hiding them
 				destroy: cleanUp
 			}
@@ -788,10 +847,39 @@ sap.ui.define([
 			return new Promise(function () {}); // this step is not shown now
 		}
 
-		oOptions.beforeShowPromise = function () {
-			if (!checkApp()) {
-				return never();
+		function isCurrent() {
+			return oTour.isActive() && !oRun.pausing && oTour.getCurrentStep() === oTour.getById(sStepId);
+		}
+
+		/** The step's condition does not hold: go on to the step after it (or back, when going back). */
+		function skip() {
+			var bBack = oRun.lastShown > iIndex && iIndex > 0;
+			setTimeout(function () {
+				if (!isCurrent()) {
+					return;
+				}
+				if (bBack) {
+					oTour.show(iIndex - 1, false);
+				} else if (bLast) {
+					oTour.complete();
+				} else {
+					oTour.show(iIndex + 1, true);
+				}
+			}, 0);
+			return never();
+		}
+
+		var oEnv = {
+			values: oRun.values,
+			userId: oRun.userId,
+			hash: function () {
+				return window.location.hash;
 			}
+		};
+		var bCondition = StepCondition.has(oStep.showIf);
+		var bScreenCondition = bCondition && StepCondition.usesScreen(oStep.showIf);
+
+		function showTarget() {
 			oRun.stepStarts(iIndex);
 			if (!vTarget) {
 				return Promise.resolve();
@@ -804,8 +892,7 @@ sap.ui.define([
 			return TargetResolver.waitFor(vTarget, iWait).then(function (oDom) {
 				oRun.waiting = false;
 				// the user may have moved on to another app in the meantime
-				if (!oTour.isActive() || oRun.pausing || oTour.getCurrentStep() !== oTour.getById(sStepId)
-					|| !checkApp()) {
+				if (!isCurrent() || !checkApp()) {
 					return never();
 				}
 				oFound = oDom;
@@ -813,6 +900,31 @@ sap.ui.define([
 					oProxy.destroy();
 					oProxy = null;
 				}
+			});
+		}
+
+		oOptions.beforeShowPromise = function () {
+			// conditions that don't look at the screen (earlier values, route, user) are checked
+			// first, so a step of another app that is skipped anyway doesn't open that app
+			if (bCondition && !bScreenCondition && !StepCondition.check(oStep.showIf, oEnv)) {
+				return skip();
+			}
+			if (!checkApp()) {
+				return never();
+			}
+			if (!bScreenCondition) {
+				return showTarget();
+			}
+			oRun.waiting = true;
+			var iWait = StepCondition.waitOf(oStep.showIf, oStep.showIfWait);
+			return StepCondition.waitFor(oStep.showIf, oEnv, iWait, function () {
+				return !isCurrent();
+			}).then(function (bOk) {
+				oRun.waiting = false;
+				if (!isCurrent() || !checkApp()) {
+					return never();
+				}
+				return bOk ? showTarget() : skip();
 			});
 		};
 

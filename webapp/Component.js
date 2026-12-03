@@ -76,7 +76,7 @@ sap.ui.define([
 			this._oBundle = this.getModel("i18n").getResourceBundle();
 			this._oStore = new TourStore(this._oConfig.toursApiUrl);
 			this._oRegistry = new TourRegistry(this._oConfig.toursUrl, this._oStore);
-			this._oRunner = new TourRunner({ bundle: this._oBundle });
+			this._oRunner = new TourRunner({ bundle: this._oBundle, getUserId: this._getUserId.bind(this) });
 			this._aCurrentTours = [];
 			this._aAllTours = [];
 			this._iContextSeq = 0;
@@ -496,7 +496,7 @@ sap.ui.define([
 			if (iIndex < 0) {
 				return false;
 			}
-			this._runTour(oState.def, { startAt: iIndex, resumed: true, preview: oState.preview });
+			this._runTour(oState.def, { startAt: iIndex, resumed: true, preview: oState.preview, values: oState.values });
 			return true;
 		},
 
@@ -801,11 +801,13 @@ sap.ui.define([
 			var bPreview = !!mOptions.preview;
 			var oSaved = sessionDef(oDef);
 			var fnSave = function (iIndex) {
-				TourSession.save({ def: oSaved, index: iIndex, preview: bPreview });
+				// field values of the steps so far go along, for steps with a "showIf" condition
+				TourSession.save({ def: oSaved, index: iIndex, preview: bPreview, values: that._oRunner.getValues() });
 			};
 			return this._oRunner.start(oDef, {
 				startAt: mOptions.startAt,
 				resumed: mOptions.resumed,
+				values: mOptions.values,
 				getContext: this._currentContext.bind(this),
 				onStep: fnSave,
 				onPause: function (iIndex, oApp, bNavigate) {
