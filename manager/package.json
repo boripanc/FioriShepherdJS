@@ -2,5 +2,12 @@
   "name": "fiori-guide-manager",
   "version": "0.1.0",
   "private": true,
-  "description": "Guide manager: a separate web app to manage the Fiori guided tours and templates in the n8n tour database. Build and serve it from the repository root (npm run build:manager / npm run serve:manager)."
+  "description": "Guide manager: a separate web app to manage the Fiori guided tours and templates in the n8n tour database.",
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.mjs",
+    "build": "node ../scripts/build-manager.mjs",
+    "dev": "node ../scripts/build-manager.mjs --copy && ui5 serve --port 8081"
+  }
 }
