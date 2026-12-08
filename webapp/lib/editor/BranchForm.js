@@ -3,7 +3,8 @@
  * editor and back. The form shows one sub flow; a step with several (or ones the form can't
  * show) is edited as JSON.
  *
- *   brWhen    "none" | "click" | "value" | "appears" | "custom"
+ *   brWhen    "none" | "click" | "value" | "appears" | "error" | "custom"
+ *   brErrText part of the error message ("error"); brTarget: only errors of that field (empty: any error)
  *   brTarget  the element that is clicked / has the value / appears, brTargetLabel its name
  *   brValue   value(s), comma-separated ("value"; empty = has any value), brNot: is NOT one of them
  *   brAction  "play" (another guide) | "goTo" (a step of this guide)
@@ -14,7 +15,7 @@
 sap.ui.define(["./ConditionForm"], function (ConditionForm) {
 	"use strict";
 
-	var WHENS = ["none", "click", "value", "appears", "custom"];
+	var WHENS = ["none", "click", "value", "appears", "error", "custom"];
 
 	function str(v) {
 		return v === undefined || v === null ? "" : String(v);
@@ -22,7 +23,7 @@ sap.ui.define(["./ConditionForm"], function (ConditionForm) {
 
 	function empty() {
 		return { brWhen: "none", brTarget: null, brTargetLabel: "", brValue: "", brNot: false, brAction: "play",
-			brPlay: "", brThen: "next", brGoTo: "", brJson: "" };
+			brPlay: "", brThen: "next", brGoTo: "", brErrText: "", brJson: "" };
 	}
 
 	function onlyKeys(o, aAllowed) {
@@ -59,12 +60,16 @@ sap.ui.define(["./ConditionForm"], function (ConditionForm) {
 			} else if (oWhen.field !== undefined && simpleValue(oWhen.value) && onlyKeys(oWhen, ["field", "value", "not"])) {
 				vTarget = oWhen.field;
 				oWhenForm = { brWhen: "value", brValue: Array.isArray(oWhen.value) ? oWhen.value.join(", ") : str(oWhen.value), brNot: oWhen.not === true };
+			} else if (oWhen.error !== undefined && oWhen.error !== false && oWhen.error !== null && onlyKeys(oWhen, ["error", "text"])
+				&& (oWhen.text === undefined || typeof oWhen.text === "string")) {
+				vTarget = oWhen.error === true ? null : oWhen.error;
+				oWhenForm = { brWhen: "error", brErrText: str(oWhen.text) };
 			} else if (oWhen.element !== undefined && onlyKeys(oWhen, ["element"])) {
 				vTarget = oWhen.element;
 				oWhenForm = { brWhen: "appears" };
 			}
 			if (oWhenForm) {
-				return Object.assign(oForm, oAction, oWhenForm, { brTarget: vTarget, brTargetLabel: fnLabel ? fnLabel(vTarget) : "" });
+				return Object.assign(oForm, oAction, oWhenForm, { brTarget: vTarget, brTargetLabel: vTarget && fnLabel ? fnLabel(vTarget) : "" });
 			}
 		}
 		return Object.assign(oForm, { brWhen: "custom", brJson: JSON.stringify(aBranches, null, 2) });
@@ -83,11 +88,16 @@ sap.ui.define(["./ConditionForm"], function (ConditionForm) {
 				return vOriginal;
 			}
 		}
-		if (oForm.brWhen === "none" || !oForm.brWhen || !oForm.brTarget) {
+		if (oForm.brWhen === "none" || !oForm.brWhen || (!oForm.brTarget && oForm.brWhen !== "error")) {
 			return undefined;
 		}
 		var oWhen;
-		if (oForm.brWhen === "click") {
+		if (oForm.brWhen === "error") {
+			oWhen = { error: oForm.brTarget || true };
+			if (str(oForm.brErrText).trim()) {
+				oWhen.text = str(oForm.brErrText).trim();
+			}
+		} else if (oForm.brWhen === "click") {
 			oWhen = { click: oForm.brTarget };
 		} else if (oForm.brWhen === "appears") {
 			oWhen = { element: oForm.brTarget };
