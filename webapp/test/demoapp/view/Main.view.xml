@@ -48,7 +48,7 @@
 							<core:Item key="3" text="Low"/>
 						</ComboBox>
 						<Label text="Delivery Date" labelFor="newDate"/>
-						<DatePicker id="newDate" valueFormat="yyyy-MM-dd" displayFormat="yyyy-MM-dd"/>
+						<DatePicker id="newDate" valueFormat="yyyy-MM-dd" displayFormat="yyyy-MM-dd" change=".onDateChange"/>
 						<Label text="Tags" labelFor="newTags"/>
 						<MultiInput id="newTags" showValueHelp="false"/>
 						<Label text="Note"/>

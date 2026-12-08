@@ -536,6 +536,8 @@ everyone again.
 | `{ "element": <target> }` | the element is on screen (e.g. a dialog or message that only appears sometimes). |
 | `{ "route": "^SalesOrder-manage&/SalesOrder\\(" }` | the address after `#` matches this regular expression (app, in-app route, parameters such as `sap-ui2-tcode=VA01`). |
 | `{ "user": ["BIERE", "JSMITH"] }` | the SAP user is one of these. |
+| `{ "error": true }` | Fiori shows an error: a field in error state (red, e.g. a wrong date, a missing mandatory value, a value the app rejected), an error dialog or `MessageBox.error`, an error message strip, a message popover that lists an error, or an error in the SAP GUI for HTML status bar. Add `"text": "not exist"` to react only to messages that contain this (or match `"/regex/"`). |
+| `{ "error": <target> }` | that field (or element) shows an error, e.g. `{ "error": { "controlId": "deliveryDate" } }`. |
 | `{ "any": [ ... ] }` | at least one of the conditions holds. A list `[ ... ]` means all of them. |
 
 - `"not": true` on any condition turns it around (e.g. `"value": "OR", "not": true` = anything but `OR`).
@@ -543,12 +545,17 @@ everyone again.
   them, and `"/^Z/"` is a regular expression. Without `value`, a field or step condition means "has any value";
   `"value": ""` means "is empty".
 - Targets are the same as step targets (see [Targets](#targets)), including SAP GUI fields (`"frame": true`).
+- Catching errors: use `{ "error": ... }` in a [sub flow](#sub-flows) to react the moment a field turns red or an error
+  message appears (e.g. jump to a "how to fix it" step that goes back with `"next"`), or as `showIf` to show a step
+  only when there is (or, with `"not": true`, isn't) an error. SAP GUI status bar messages count as errors when the
+  status bar marks them as such (error icon / type); this is only checked against the mock GUI so far.
 - The plugin gives the screen up to 1 second to show the field or element (`"wait": 2000` on the condition, or
   `showIfWait` on the step, changes that).
 - In the [tour editor](#tour-editor-no-json-needed), **Show this step** at the end of the step form sets the
   condition: *Always*, *Only when an earlier step's value ...* (pick the step, *is* / *is NOT*, values separated
   by commas), *Only when a field on the screen ...*, *Only when an element is (NOT) on the screen* (**Pick** the
-  element, or use **This step's element**), *Only on pages whose address matches ...*, *Only for these users*, or
+  element, or use **This step's element**), *Only when Fiori shows an error* / *... there is no error* (any error, or
+  **Pick** one field; optional part of the message), *Only on pages whose address matches ...*, *Only for these users*, or
   a JSON condition. Steps with a condition get a branch icon in the step list. The guide manager keeps conditions
   when it saves a step but doesn't show them yet.
 
@@ -581,7 +588,8 @@ again, and the main path can end before them.
 
 In the [tour editor](#tour-editor-no-json-needed), **Sub flow** (under *Show this step*) sets one sub flow per step:
 *When the user clicks an element ...*, *When a field or element on the screen ...* (*is* / *is NOT*, values) or
-*When an element appears ...*; **Pick** the element (or **This step's element**), then *... play another guide*
+*When an element appears ...* or *When Fiori shows an error ...* (any error or one field, optional message text);
+**Pick** the element (or **This step's element**), then *... play another guide*
 (pick the guide, and what happens after it) or *... go to a step of this guide*. Several sub flows on one step are
 edited as JSON. **After this step** sets `next`. Steps with a sub flow or `next` get a flow icon in the step list.
 
@@ -811,6 +819,7 @@ webapp/
   lib/TourTemplate.js       tour templates: {{key}} placeholders, filling them in for a new guide
   lib/StepCondition.js      step conditions (showIf): field / earlier step value, element, route, user
   lib/StepBranch.js         sub flows (branches): watch clicks / values while a step is shown
+  lib/FioriError.js         errors on the screen: fields in error state, error dialogs, messages, SAP GUI status bar
   lib/editor/               tour editor (loaded on demand): TourEditor, ElementPicker, SelectorBuilder, ConditionForm, BranchForm
   lib/thirdparty/           bundled ShepherdJS (generated, see below)
   css/guide.css             Fiori theme for the popups
@@ -830,6 +839,7 @@ scripts/template-test.mjs   Playwright test of tour templates (Make key, From te
 scripts/edit-published-test.mjs Playwright test of editing and re-publishing published guides
 scripts/conditions-test.mjs Playwright test of steps that follow a condition (paths, Back, editor fields)
 scripts/sub-flow-test.mjs   Playwright test of sub flows (click / value starts a guide and comes back, goTo, next, editor)
+scripts/error-test.mjs      Playwright test of the error condition (invalid date, error message box, SAP GUI status bar)
 scripts/admin-test.mjs      Playwright test of the guide manager (built app on its own port) against a mocked tour database
 manager/                    guide manager, a separate web app (Admin, GuideSource, StepForm, config.json, Dockerfile)
 scripts/build-manager.mjs   builds manager/dist (shared modules from webapp/lib + OpenUI5 runtime)

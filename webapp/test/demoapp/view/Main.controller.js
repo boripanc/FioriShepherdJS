@@ -27,6 +27,12 @@ sap.ui.define(["sap/ui/core/mvc/Controller", "sap/ui/model/Filter", "sap/ui/mode
 			var sKey = oEvent.getParameter("item").getKey();
 			this.byId("ordersTable").getBinding("items").filter(sKey ? new Filter("status", FilterOperator.EQ, sKey) : []);
 		},
+		// like a real app: a wrong date turns the field red (value state Error)
+		onDateChange: function (oEvent) {
+			var bValid = oEvent.getParameter("valid");
+			oEvent.getSource().setValueState(bValid ? "None" : "Error");
+			oEvent.getSource().setValueStateText(bValid ? "" : "Enter a valid date");
+		},
 		onCreate: function () {
 			this.byId("createDialog").open();
 		},
