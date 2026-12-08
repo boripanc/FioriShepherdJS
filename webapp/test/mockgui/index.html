@@ -53,8 +53,55 @@
 			'<table class="items"><tr><th>Item</th><th>Material</th><th>Order Quantity</th></tr>' +
 			'<tr><td>10</td><td><input id="M0:46:::7:3" title="Material"></td><td><input id="M0:46:::7:22" title="Order Quantity"></td></tr>' +
 			'<tr><td></td><td><input id="M0:46:::8:3" title="Material"></td><td><input id="M0:46:::8:22" title="Order Quantity"></td></tr>' +
-			'</table></div>'
+			'</table>' +
+			// a table control like the "All Items" grid of VA01: 4 visible rows, cell ids carry
+			// [row,column] with the row counted on the screen (1 = first visible row), P+ pages down
+			'<table class="items tc" id="M0:46:2:3B256"><thead><tr><th>Item</th><th>Material</th><th>Order Quantity</th><th>Un</th></tr></thead>' +
+			'<tbody id="tcrows">@ROWS@</tbody></table><div class="tcinfo" id="tcinfo"></div></div>'
 	};
+	var TC = "M0:46:2:3B256:2:2";
+	var VISIBLE = 4;
+	var items = [];
+	var tcTop = 0;
+	try {
+		var saved = JSON.parse(sessionStorage.getItem("mockgui.items") || "null");
+		if (saved) { items = saved.items; tcTop = saved.top; }
+	} catch (e) { /* none */ }
+	function cellId(r, c) { return TC + "[" + r + "," + c + "]_c"; }
+	function tableRows() {
+		var html = "";
+		for (var r = 1; r <= VISIBLE; r++) {
+			var item = items[tcTop + r - 1] || {};
+			html += '<tr><td><input id="' + cellId(r, 1) + '" readonly tabindex="-1" value="' + (item.material ? (tcTop + r) * 10 : "") + '" size="4"></td>' +
+				'<td><input id="' + cellId(r, 2) + '" title="Material" value="' + (item.material || "") + '"></td>' +
+				'<td><input id="' + cellId(r, 3) + '" title="Order Quantity" value="' + (item.qty || "") + '" size="6"></td>' +
+				'<td><input id="' + cellId(r, 4) + '" title="Sales Unit" value="' + (item.unit || "") + '" size="3"></td></tr>';
+		}
+		return html;
+	}
+	// what was typed into the visible rows goes into the order (like a round trip in SAP GUI)
+	function saveItems() {
+		if (!document.getElementById(cellId(1, 2))) { return; }
+		for (var r = 1; r <= VISIBLE; r++) {
+			var m = document.getElementById(cellId(r, 2)).value.trim();
+			var q = document.getElementById(cellId(r, 3)).value.trim();
+			var u = document.getElementById(cellId(r, 4)).value.trim();
+			if (m || q || u) { items[tcTop + r - 1] = { material: m.toUpperCase(), qty: q, unit: u || (m ? "PC" : "") }; }
+		}
+		sessionStorage.setItem("mockgui.items", JSON.stringify({ items: items, top: tcTop }));
+	}
+	function tableInfo() {
+		var info = document.getElementById("tcinfo");
+		if (info) { info.textContent = "Entries " + (tcTop + 1) + " to " + (tcTop + VISIBLE) + " (" + filledItems().length + " items)"; }
+	}
+	// a round trip draws the table rows again (new elements), the header fields stay
+	function redrawTable() {
+		document.getElementById("tcrows").innerHTML = tableRows();
+		tableInfo();
+	}
+	function filledItems() {
+		return items.filter(function (it) { return it && it.material; });
+	}
 	var current = "home";
 	// like some SAP GUI fields: read-only until the user clicks into it
 	document.addEventListener("mousedown", function (e) {
@@ -63,7 +110,8 @@
 		}
 	}, true);
 	function show(name) {
-		document.getElementById("screen").innerHTML = screens[name];
+		document.getElementById("screen").innerHTML = screens[name].replace("@ROWS@", tableRows);
+		tableInfo();
 		document.getElementById("wnd[0]/sbar").textContent = "";
 		document.title = name === "home" ? "SAP Easy Access" : name === "overview" ? "Create Standard Order: Overview" : "Create Sales Documents";
 		current = name;
@@ -75,7 +123,24 @@
 		var field = document.getElementById("ToolbarOkCode");
 		var code = field.value.trim().toUpperCase().replace(/^\/[NO]/, "");
 		field.value = "";
+		saveItems();
+		if (current === "overview" && (code === "P+" || code === "P-" || code === "P--")) {
+			// page down / up in the item table, keeping the order
+			tcTop = code === "P+" ? tcTop + VISIBLE - 1 : code === "P-" ? Math.max(0, tcTop - VISIBLE + 1) : 0;
+			sessionStorage.setItem("mockgui.items", JSON.stringify({ items: items, top: tcTop }));
+			if (strict) {
+				setTimeout(function () { location.replace("?strict=1&screen=overview"); }, 150);
+			} else {
+				redrawTable();
+			}
+			return;
+		}
+		if (current === "overview" && !code) {
+			redrawTable(); // Enter checks the items and draws the table again
+			return;
+		}
 		if (screens[code]) {
+			if (code === "VA01") { items = []; tcTop = 0; sessionStorage.removeItem("mockgui.items"); }
 			if (strict) {
 				setTimeout(function () { location.replace("?strict=1&screen=" + code); }, 150);
 			} else {
@@ -104,8 +169,13 @@
 	document.getElementById("M0:36::btn[3]").addEventListener("click", function () { show("home"); });
 	document.getElementById("M0:36::btn[11]").addEventListener("click", function () {
 		if (current === "overview") {
+			saveItems();
+			var n = filledItems().length;
+			items = [];
+			tcTop = 0;
+			sessionStorage.removeItem("mockgui.items");
 			show("VA01");
-			document.getElementById("wnd[0]/sbar").textContent = "Standard Order 4711 has been saved";
+			document.getElementById("wnd[0]/sbar").textContent = "Standard Order 4711 has been saved" + (n ? " (" + n + " items)" : "");
 		}
 	});
 	// Enter in a screen field works like the Enter button

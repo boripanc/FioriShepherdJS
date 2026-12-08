@@ -14,6 +14,9 @@
  *                                                     "frame" can also be a CSS selector for the iframe.
  *   { "webgui": "okcode" }                            the command field (OK-code field) of SAP GUI for HTML
  *
+ * An id written as "#id" that is not valid CSS, such as the SAP GUI for HTML table cell
+ * "#M0:46:2:3B256:2:2[1,2]_c", is looked up as the element id (no escaping needed).
+ *
  * Optional extras for the object forms:
  *   "index": 1             pick the n-th visible match (0-based)
  *   "subSelector": ".x"    CSS selector inside the control's DOM element
@@ -94,7 +97,12 @@ sap.ui.define([], function () {
 			try {
 				aResult = aResult.concat(Array.prototype.slice.call(oDoc.querySelectorAll(oTarget.selector)));
 			} catch (e) {
-				// invalid selector: no match
+				// not valid CSS. "#M0:46:2:3B256:2:2[1,2]_c" (an SAP GUI for HTML id copied as it
+				// is, with ":", "[" and "," not escaped) is taken as the element id
+				var oById = /^#[^\s>+~]+$/.test(oTarget.selector) ? oDoc.getElementById(oTarget.selector.slice(1)) : null;
+				if (oById) {
+					aResult.push(oById);
+				}
 			}
 		});
 		return aResult;
