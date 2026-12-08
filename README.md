@@ -493,6 +493,39 @@ that is read-only until clicked. For those the guide clicks first, then types:
 
 **In the editor:** for a guide step with a value, tick *Click the field first, then type*.
 
+### Filling table rows from a list
+
+A step can type a whole list into a table, one row after the other, e.g. the items of a sales order in VA01. The
+target is one cell of the table (the first row to fill); `fillRows` holds the rows:
+
+```json
+{
+  "target": { "frame": true, "selector": "#M0:46:2:3B256:2:2[1,2]_c" },
+  "fillRows": { "rows": [["TG11", "10"], ["TG12", "5"], ["TG13", "1"]], "columns": [2, 3] },
+  "pressEnter": true
+}
+```
+
+- SAP GUI for HTML table controls have cell ids with the cell index, `...[row,column]...`: `[1,2]` is row 1, column 2.
+  The guide finds the other cells by changing that index. The id can be written as it is: a selector `#id` that is not
+  valid CSS (":", "[" and "," not escaped) is looked up as the element id.
+- `rows`: one entry per row; a plain string is one column. Short forms: `"fillRows": ["TG11", "TG12"]` or
+  `"fillRows": "TG11; 10\nTG12; 5"` (lines, columns separated by `;` or Tab).
+- `columns`: the table columns the values go into, in order. Default: the column of the target cell.
+- `skipFilled` (default `true`): rows that already have a value in the first column are skipped, so new rows go below
+  the existing ones. `false` overwrites from the target row on.
+- When the visible rows are full, the guide pages down: `pageDown` `"P+"` (default) types `P+` into the command field
+  and presses Enter, like the page-down button of a table control. SAP GUI numbers the visible rows, so after a page
+  the row numbers start at 1 again; the guide then looks for the next empty row. `pageDown` can also be a target to
+  click (a scroll button), `"key"` (Page Down key) or `false` (stop and let the user go on).
+- `startRow` starts in another row than the target's, `rowDelay` (ms, default 200) is the pause between rows.
+- `pressEnter: true` presses Enter after the last row and goes on; without it the user checks the rows and presses Next.
+- Other tables (sap.m.Table, grid tables, plain HTML tables) work too: the guide fills the cell in the same position of
+  the rows below the target's row (`columns` then counts cells from 1). There is no paging for those.
+
+**In the editor:** pick a cell of the first row to fill, choose *The guide fills table rows*, and type or paste the rows
+(paste from Excel keeps the columns). The editor shows the row and column of the picked cell.
+
 ## Following the user
 
 Users often do what a step says right in the app instead of pressing Next in the popup. A step with a Next button
@@ -745,6 +778,7 @@ A steps file:
 | `autoClick` | `true`: the guide clicks the target for the user, then goes on by itself. |
 | `clickFirst` | With `fillValue`: `true` = click the target first, then type into the field that the click opens or focuses. Automatic when the target has no editable field; `false` turns it off. See [fields that need a click](#fields-that-need-a-click-before-you-can-type). |
 | `clickWait` | Click-then-type: milliseconds the app gets after the click before the guide types (default 300). |
+| `fillRows` | The guide types a list of values into the rows of a table, row by row, paging down when needed. See [filling table rows](#filling-table-rows-from-a-list). |
 | `typeKeys` | `true`: the guide types key by key (key events per character) instead of setting the value. |
 | `actionDelay` | Milliseconds the step is shown before the guide fills / clicks (default 1500). |
 | `autoNext` | Seconds: the step goes on to the next step by itself after this long (the last step ends the guide). The Next button and the usual ways on still work meanwhile; the popup shows a countdown. Ignored on steps where the guide clicks / presses Enter itself. |
@@ -768,6 +802,7 @@ Templates are never started or listed for users.
 | `"#some .css"` or `{ "selector": "..." }` | Plain CSS selector. |
 | `{ "frame": true, "selector": "..." }` | CSS selector inside an embedded page from the same server, e.g. a SAP GUI for HTML screen. |
 | `{ "webgui": "okcode" }` | The SAP GUI for HTML command field. |
+| `{ "frame": true, "selector": "#M0:46:2:3B256:2:2[1,2]_c" }` | An SAP GUI id copied as it is: a `#id` selector that is not valid CSS is looked up as the element id. |
 | `"index": 1` | (any object form) take the second visible match instead of the first. |
 | `"subSelector": ".sapMInputBaseInner"` | (any object form) highlight an element inside the control. |
 

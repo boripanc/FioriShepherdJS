@@ -33,6 +33,11 @@
  *                  popover). Done anyway when the target has no editable field; false turns that off.
  *                  With autoClick the element is not clicked a second time; the tour just goes on.
  *   clickWait      "click, then type": ms the app gets after the click before typing (default 300)
+ *   fillRows       the tour fills a list of values into the rows of a table, one row after the
+ *                  other (target: a cell of the first row to fill), e.g. the items of a sales
+ *                  order in SAP GUI for HTML: { rows: [["TG11", "10"], ...], columns: [2, 4] }
+ *                  or just ["TG11", "TG12"]. With pressEnter: Enter after the last row, and the
+ *                  tour goes on. See TableFill.
  *   typeKeys       true: type key by key (key events per character) instead of setting the value
  *   actionDelay    ms the step is shown before the tour fills / clicks, so the user can follow
  *                  (default 1500)
@@ -73,8 +78,9 @@ sap.ui.define([
 	"./FollowUser",
 	"./EscapeKey",
 	"./StepCondition",
-	"./StepBranch"
-], function (ShepherdLoader, TargetResolver, Text, FrameProxy, InputCheck, AppMatch, StepAction, FollowUser, EscapeKey, StepCondition, StepBranch) {
+	"./StepBranch",
+	"./TableFill"
+], function (ShepherdLoader, TargetResolver, Text, FrameProxy, InputCheck, AppMatch, StepAction, FollowUser, EscapeKey, StepCondition, StepBranch, TableFill) {
 	"use strict";
 
 	var RUNNING_CLASS = "fioriGuideTourRunning"; // on <body> while a tour is on the screen
@@ -394,7 +400,9 @@ sap.ui.define([
 		if (bExpect && sAdvanceEvent !== "input") {
 			sAdvanceEvent = "enter"; // typed values are confirmed with Enter unless stated otherwise
 		}
-		var bFill = vTarget && oStep.fillValue !== undefined && oStep.fillValue !== null;
+		// a list of values for the rows of a table (instead of one value)
+		var oFillRows = vTarget ? TableFill.normalize(oStep.fillRows) : null;
+		var bFill = vTarget && (!!oFillRows || (oStep.fillValue !== undefined && oStep.fillValue !== null));
 		// the tour moves on by itself after clicking / pressing Enter for the user
 		var bAuto = !!vTarget && (oStep.autoClick === true || (bFill && oStep.pressEnter === true));
 		// a Next step also moves on when the user does it in the app (see FollowUser)
@@ -773,6 +781,10 @@ sap.ui.define([
 				if (!oTour.isActive() || oTour.getCurrentStep() !== oTour.getById(sStepId)) {
 					return;
 				}
+				if (oFillRows) {
+					fillRows(oDom);
+					return;
+				}
 				if (bFill && needsClickFirst(oDom)) {
 					clickThenType(oDom);
 					return;
@@ -796,6 +808,60 @@ sap.ui.define([
 					// let the app react first (open a dialog, load the next screen)
 					setTimeout(goOn, 400);
 				}
+			}
+
+			/**
+			 * Types the step's list into the table, row by row, then presses Enter / clicks
+			 * like a single-value step. The popup counts the rows.
+			 */
+			function fillRows(oEl) {
+				var fnActive = function () {
+					return oTour.isActive() && oTour.getCurrentStep() === oTour.getById(sStepId);
+				};
+				var iTotal = oFillRows.rows.length;
+				oBox.textContent = oBundle.getText("autoRows", [0, iTotal]);
+				TableFill.run(oEl, oFillRows, {
+					isActive: fnActive,
+					typeKeys: oStep.typeKeys === true,
+					clickWait: oStep.clickWait,
+					onRow: function (iDone) {
+						oBox.textContent = oBundle.getText("autoRows", [iDone, iTotal]);
+					}
+				}).then(function (oResult) {
+					if (oResult.reason === "stopped" || !fnActive()) {
+						return;
+					}
+					if (oResult.reason !== "done") {
+						oBox.classList.add("fioriGuideAutoFailed");
+						oBox.textContent = oBundle.getText(oResult.reason === "noTable" ? "autoRowsNoTable" : "autoRowsStopped",
+							[oResult.filled, oResult.total]);
+						if (bAuto) {
+							setTimeout(goOn, 2500); // no Next button on this step: do not leave the user stuck
+						}
+						return; // the user can fill the rest and press Next
+					}
+					if (oStep.pressEnter === true) {
+						StepAction.pressEnter(lastField() || oEl);
+					}
+					if (oStep.autoClick === true) {
+						StepAction.click(oEl);
+					}
+					done();
+					oBox.textContent = oBundle.getText("autoRowsDone", [oResult.filled]);
+				});
+			}
+
+			/** The focused field (also inside the SAP GUI iframe): where the last row was typed. */
+			function lastField() {
+				var oActive = document.activeElement;
+				while (oActive && /^(IFRAME|FRAME)$/.test(oActive.tagName)) {
+					try {
+						oActive = oActive.contentDocument && oActive.contentDocument.activeElement;
+					} catch (e) {
+						return null;
+					}
+				}
+				return oActive && oActive !== document.body && /^(INPUT|TEXTAREA)$/.test(oActive.tagName) ? oActive : null;
 			}
 
 			/** "Click, then type": asked by the step, or the target has no field to type into yet. */

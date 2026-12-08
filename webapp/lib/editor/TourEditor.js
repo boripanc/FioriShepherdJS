@@ -54,11 +54,12 @@ sap.ui.define([
 	"./TourImport",
 	"../TourTemplate",
 	"./ConditionForm",
-	"./BranchForm"
+	"./BranchForm",
+	"../TableFill"
 ], function (JSONModel, Page, Bar, Title, Button, Label, Input, TextArea, CheckBox, Select, List, CustomListItem,
 	HBox, VBox, MText, ObjectStatus, Toolbar, ToolbarSpacer, OverflowToolbar, MessageToast, MessageBox, MessageStrip, Dialog, Item, Icon,
 	includeStylesheet, Text, TargetResolver, ElementPicker, SelectorBuilder, DraftStore, AppMatch, StartPage, FlexItemData, TourImport,
-	TourTemplate, ConditionForm, BranchForm) {
+	TourTemplate, ConditionForm, BranchForm, TableFill) {
 	"use strict";
 
 	var NEW_TOUR_KEY = "__new";
@@ -84,6 +85,11 @@ sap.ui.define([
 	 * (expectValue / tcode / advanceOn / fillValue / pressEnter / autoClick).
 	 */
 	function actionOf(oStep) {
+		if (TableFill.normalize(oStep.fillRows)) {
+			var oRows = TableFill.normalize(oStep.fillRows);
+			return { doer: "table", value: "", then: oStep.autoClick === true ? "click" : oStep.pressEnter === true ? "enter" : "none",
+				rowsText: TableFill.toText(oRows), rowColumns: oRows.columns.join(", "), skipFilled: oRows.skipFilled };
+		}
 		var sFill = oStep.fillValue === undefined || oStep.fillValue === null ? "" : Text.resolve(oStep.fillValue);
 		if (oStep.autoClick === true) {
 			return { doer: "guide", value: sFill, then: "click" };
@@ -104,11 +110,20 @@ sap.ui.define([
 		var bOkCode = !!(oTarget && oTarget.webgui === "okcode");
 		return { position: bOkCode ? "bottom-start" : "bottom", doer: "user", value: "", then: bOkCode ? "enter" : "none",
 			tcode: bOkCode, followUser: true, autoNext: "", clickFirst: false, condKind: "always",
-			brWhen: "none", brAction: "play", brThen: "next", nextStep: "" };
+			brWhen: "none", brAction: "play", brThen: "next", nextStep: "", rowsText: "", rowColumns: "", skipFilled: true };
+	}
+
+	/** Row and column of a picked table cell ("fill table rows" steps), or null. */
+	function cellOf(oDom) {
+		var oCell = oDom ? TableFill.locate(oDom) : null;
+		return oCell && oCell.row > 0 && oCell.col > 0 ? { row: oCell.row, col: oCell.col } : null;
 	}
 
 	/** Which "the step continues when ..." sentence the editor shows. */
 	function continuesKey(sQuality, sDoer, sValue, sThen, bFollow) {
+		if (sDoer === "table" && sQuality !== "none") {
+			return sThen === "click" ? "guideClick" : sThen === "enter" ? "guideRowsEnter" : "guideRows";
+		}
 		if (sQuality === "none" || (sDoer === "user" && sThen === "none" && !sValue)) {
 			return bFollow === false ? "next" : "nextOrApp";
 		}
@@ -356,6 +371,7 @@ sap.ui.define([
 					clickFirst: oStep.clickFirst === true,
 					autoNext: Number(oStep.autoNext) > 0 ? String(oStep.autoNext) : "",
 					targetLabel: oStep.target ? that._describeTarget(oStep.target) : that.t("editor.noTarget"),
+					tableCell: cellOf(oFound),
 					quality: oStep.target ? (oFound ? "found" : "missing") : "none"
 				}, ConditionForm.fromCondition(oStep.showIf, that._describeTarget.bind(that)),
 				BranchForm.fromBranches(oStep.branches, that._describeTarget.bind(that)),
@@ -462,6 +478,9 @@ sap.ui.define([
 										if (sQuality === "otherApp") {
 											return "sap-icon://chain-link";
 										}
+										if (sDoer === "table") {
+											return "sap-icon://table-view";
+										}
 										if (sDoer === "guide") {
 											return "sap-icon://play";
 										}
@@ -543,15 +562,38 @@ sap.ui.define([
 					change: this._markDirty.bind(this),
 					items: [
 						new Item({ key: "user", text: this.t("editor.doer.user") }),
-						new Item({ key: "guide", text: this.t("editor.doer.guide") })
+						new Item({ key: "guide", text: this.t("editor.doer.guide") }),
+						new Item({ key: "table", text: this.t("editor.doer.table") })
 					]
 				}),
+				// "fill table rows": a list of values, one per row (several columns per row)
+				new MText("fioriGuideEditorRowCell", {
+					visible: "{= ${quality} !== 'none' && ${doer} === 'table' }",
+					text: { path: "tableCell", formatter: function (oCell) {
+						return oCell ? that.t("editor.rowCell", [oCell.row, oCell.col]) : that.t("editor.rowNoCell");
+					} }
+				}).addStyleClass("fioriGuideEditorContinues"),
+				new Label({ text: this.t("editor.rows"), wrapping: true, labelFor: "fioriGuideEditorRows",
+					visible: "{= ${quality} !== 'none' && ${doer} === 'table' }" }),
+				new TextArea("fioriGuideEditorRows", { value: "{rowsText}", rows: 5, width: "100%", valueLiveUpdate: true,
+					placeholder: this.t("editor.rowsPlaceholder").replace(/\\n/g, "\n"),
+					visible: "{= ${quality} !== 'none' && ${doer} === 'table' }",
+					liveChange: this._markDirty.bind(this) }),
+				new Label({ text: this.t("editor.rowColumns"), wrapping: true, labelFor: "fioriGuideEditorRowColumns",
+					visible: "{= ${quality} !== 'none' && ${doer} === 'table' }" }),
+				new Input("fioriGuideEditorRowColumns", { value: "{rowColumns}", valueLiveUpdate: true, width: "12rem",
+					placeholder: this.t("editor.rowColumnsPlaceholder"),
+					visible: "{= ${quality} !== 'none' && ${doer} === 'table' }",
+					liveChange: this._markDirty.bind(this) }),
+				new CheckBox("fioriGuideEditorSkipFilled", { wrapping: true, text: this.t("editor.skipFilled"), selected: "{skipFilled}",
+					visible: "{= ${quality} !== 'none' && ${doer} === 'table' }",
+					select: this._markDirty.bind(this) }),
 				new Label({ text: { path: "doer", formatter: function (sDoer) {
 					return that.t(sDoer === "guide" ? "editor.valueGuide" : "editor.valueUser");
-				} }, wrapping: true, visible: "{= ${quality} !== 'none' && !(${doer} === 'user' && ${then} === 'click') }" }),
+				} }, wrapping: true, visible: "{= ${quality} !== 'none' && ${doer} !== 'table' && !(${doer} === 'user' && ${then} === 'click') }" }),
 				new HBox({
 					alignItems: "Center",
-					visible: "{= ${quality} !== 'none' && !(${doer} === 'user' && ${then} === 'click') }",
+					visible: "{= ${quality} !== 'none' && ${doer} !== 'table' && !(${doer} === 'user' && ${then} === 'click') }",
 					items: [
 						new Input("fioriGuideEditorValue", {
 							value: "{value}",
@@ -869,7 +911,8 @@ sap.ui.define([
 			pickId: sPickId,
 			target: oPick.target,
 			targetLabel: oPick.label,
-			quality: oPick.quality
+			quality: oPick.quality,
+			tableCell: cellOf(oPick.element)
 		};
 	};
 
@@ -1061,7 +1104,31 @@ sap.ui.define([
 				oOut.target = oStep.target;
 				oOut.position = oStep.position || "bottom";
 				var sValue = String(oStep.value || "");
-				if (oStep.doer === "guide") {
+				var oRows = oStep.doer === "table" ? TableFill.normalize({ rows: String(oStep.rowsText || "") }) : null;
+				if (oRows) {
+					oOut.fillRows = { rows: oRows.rows };
+					var aCols = TableFill.normalize({ rows: ["x"], columns: String(oStep.rowColumns || "") }).columns;
+					if (aCols.length) {
+						oOut.fillRows.columns = aCols;
+					}
+					if (oStep.skipFilled === false) {
+						oOut.fillRows.skipFilled = false;
+					}
+					// keep what the editor does not show (startRow, pageDown, rowDelay)
+					var oOld = oStep.fillRows && typeof oStep.fillRows === "object" && !Array.isArray(oStep.fillRows) ? oStep.fillRows : {};
+					["startRow", "pageDown", "rowDelay"].forEach(function (sKey) {
+						if (oOld[sKey] !== undefined) {
+							oOut.fillRows[sKey] = oOld[sKey];
+						}
+					});
+					if (oStep.then === "enter") {
+						oOut.pressEnter = true;
+					} else if (oStep.then === "click") {
+						oOut.autoClick = true;
+					}
+				} else if (oStep.doer === "table") {
+					// no rows yet: nothing for the guide to do
+				} else if (oStep.doer === "guide") {
 					if (sValue !== "") {
 						oOut.fillValue = i18nValue(oStep.fillValueI18n, sValue);
 						if (oStep.then === "enter") {
@@ -1088,7 +1155,7 @@ sap.ui.define([
 				}
 			}
 			// "follow the user" is on by default for Next steps; only the opt-out is stored
-			if (oStep.followUser === false && !oOut.advanceOn && !oOut.fillValue && !oOut.autoClick) {
+			if (oStep.followUser === false && !oOut.advanceOn && !oOut.fillValue && !oOut.fillRows && !oOut.autoClick) {
 				oOut.followUser = false;
 			}
 			// seconds after which the step goes on by itself (the Next button stays)
@@ -1141,7 +1208,7 @@ sap.ui.define([
 			return false;
 		}
 		var iMissing = (oTour.steps || []).findIndex(function (oStep) {
-			return oStep.target && oStep.then === "enter" && !String(oStep.value || "").trim();
+			return oStep.target && oStep.then === "enter" && oStep.doer !== "table" && !String(oStep.value || "").trim();
 		});
 		if (iMissing >= 0) {
 			this._showStep(iMissing);
