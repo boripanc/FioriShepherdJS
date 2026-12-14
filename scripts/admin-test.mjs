@@ -50,6 +50,19 @@ const db = {
 			{ title: "Order type", text: "The guide types {{order_type}}.", target: { frame: true, selector: "#auart" }, fillValue: "{{order_type}}" },
 			{ title: "Sales org", text: "Type {{sales_org}}.", target: { frame: true, selector: "#vkorg" }, expectValue: "{{sales_org}}", advanceOn: "enter" }
 		]
+	},
+	// a guide with a condition, sub flows and "after this step" jumps (shown as a diagram)
+	"rush-guide": {
+		id: "rush-guide", title: "Order with rush path", intent: "SalesOrder-manage", autoStart: false, version: 1,
+		steps: [
+			{ id: "s1", title: "Welcome", text: "Let us create an order." },
+			{ id: "s2", title: "Order type", text: "Type the order type.", target: { controlId: "inpType" }, expectValue: ["OR", "RUSH"], advanceOn: "enter",
+				branches: [{ when: { field: { controlId: "inpType" }, value: "RUSH" }, goTo: "5" }] },
+			{ id: "s3", title: "Customer", text: "Type the customer.", target: { controlId: "inpCustomer" },
+				branches: [{ when: { click: { controlId: "btnCredit" } }, play: "order-guide", then: "same" }] },
+			{ id: "s4", title: "Save", text: "Save the order.", target: { controlId: "btnSave" }, advanceOn: "click", next: "end" },
+			{ title: "Rush delivery", text: "Rush orders need a delivery date.", showIf: { step: "s2", value: "RUSH" }, next: "s4" }
+		]
 	}
 };
 const calls = [];
@@ -120,6 +133,7 @@ try {
 	await page.goto(BASE);
 	await page.evaluate(() => {
 		localStorage.clear();
+		localStorage.setItem("fiori.guide.manager.flowView", "list"); // steps 1-12 use the list view
 		// a draft made with the editor in the Launchpad (same server, same browser)
 		localStorage.setItem("fiori.shepherd.guide.drafts", JSON.stringify({
 			"my-draft": { id: "my-draft", title: "Draft from the editor", intent: "Shell-home", version: 1, steps: [{ title: "Hi", text: "Draft step" }] }
@@ -308,6 +322,100 @@ try {
 	await page.click(".sapMMessageBox button:has-text('Cancel')");
 	await page.waitForTimeout(300);
 	check((await page.inputValue("#gmTourTitle-inner")) === "Imported guide changed", "Cancel keeps the unsaved changes");
+
+	await page.click(".sapMMessageBox button:has-text('Cancel')").catch(() => {});
+
+	// 13. flow diagram: conditions, sub flows and jumps; edit a condition and add sub flows
+	await page.click("#gmTabFlow");
+	await page.evaluate(() => window.fioriGuideManager._oModel.setProperty("/cur/dirty", false));
+	await row("Order with rush path").click();
+	await page.waitForTimeout(800);
+	await page.click("#gmFlowView [title='Diagram']");
+	await page.waitForSelector("#gmDiagram .gmDgNode", { timeout: 10000 });
+	check((await page.locator("#gmDiagram .gmDgNode").count()) === 5, "Diagram shows a box for each step");
+	check((await page.locator("#gmDiagram .gmDgBranch").count()) === 2, "Diagram shows the 2 sub flows next to their steps");
+	check((await page.locator("#gmDiagram .gmDgSkip").count()) === 1 && (await page.locator("#gmDiagram .gmDgCond").first().textContent()).includes("step 2 is RUSH"),
+		`Diagram shows the step condition (${await page.locator("#gmDiagram .gmDgCond").first().textContent()})`);
+	check((await page.locator("#gmDiagram .gmDgNext").count()) === 2 && (await page.locator("#gmDiagram .gmDgGoTo").count()) === 1,
+		"Diagram draws the after-this-step jumps and the go-to-step sub flow");
+	const branchTexts = (await page.locator("#gmDiagram .gmDgBranch").allTextContents()).join(" | ");
+	check(branchTexts.includes("Goes to step 5") && branchTexts.includes("Plays guide: Create a sales order") && branchTexts.includes("then shows this step again"),
+		`Sub flow boxes say what they do (${branchTexts.replace(/\s+/g, " ")})`);
+	await shot("7-diagram");
+
+	const choose = async (id, text) => {
+		await page.click(`#${id}`);
+		await page.waitForTimeout(250);
+		await page.locator(".sapMSelectList li:visible", { hasText: text }).first().click();
+		await page.waitForTimeout(300);
+	};
+	const stepNow = (i) => page.evaluate((n) => window.fioriGuideManager._oModel.getProperty("/tour/steps")[n], i);
+
+	await page.locator("#gmDiagram .gmDgNode[data-step='2']").click();
+	await page.waitForTimeout(300);
+	check((await page.evaluate(() => window.fioriGuideManager._oModel.getProperty("/sel"))) === 2, "Clicking a box selects the step");
+	check((await page.locator("#gmBranchPlay").innerText()).includes("Create a sales order") && (await page.locator("#gmBranchThen").innerText()).includes("this step again"),
+		"Step form shows the sub flow of the step");
+
+	// condition on "Save": only when an element is on the screen
+	await page.locator("#gmDiagram .gmDgNode[data-step='3']").click();
+	await page.waitForTimeout(300);
+	await choose("gmCondKind", "Only when an element is on the screen");
+	await page.click("#gmCondSame");
+	await page.waitForTimeout(300);
+	let st = await stepNow(3);
+	check(JSON.stringify(st.showIf) === JSON.stringify({ element: { controlId: "btnSave" } }), `Condition is set from the form (${JSON.stringify(st.showIf)})`);
+	check(st.next === "end", "Other flow fields of the step are kept");
+	await choose("gmCondKind", "Only when a field or element on the screen");
+	await fill("#gmCondTarget-inner", "{\"controlId\": \"inpAmount\"}");
+	await choose("gmCondNot", "is NOT one of these");
+	await fill("#gmCondValue-inner", "0, 0.00");
+	st = await stepNow(3);
+	check(JSON.stringify(st.showIf) === JSON.stringify({ field: { controlId: "inpAmount" }, value: ["0", "0.00"], not: true }),
+		`Field condition with values (${JSON.stringify(st.showIf)})`);
+	check((await page.locator("#gmDiagram .gmDgCond").count()) === 2, "Diagram shows the new condition");
+	await shot("8-condition");
+
+	// sub flows on "Welcome": one with the form, a second one as JSON
+	await page.locator("#gmDiagram .gmDgNode[data-step='0']").click();
+	await page.waitForTimeout(300);
+	await page.click("#gmBranchAdd");
+	await page.waitForTimeout(300);
+	await fill("#gmBranchTarget-inner", "{\"controlId\": \"btnHelp\"}");
+	await choose("gmBranchPlay", "Create a sales order");
+	st = await stepNow(0);
+	check(JSON.stringify(st.branches) === JSON.stringify([{ when: { click: { controlId: "btnHelp" } }, play: "order-guide" }]),
+		`Add a sub flow: click plays another guide (${JSON.stringify(st.branches)})`);
+	await choose("gmBranchAction", "go to a step of this guide");
+	await choose("gmBranchGoTo", "Step 5: Rush delivery");
+	st = await stepNow(0);
+	let all = await page.evaluate(() => window.fioriGuideManager._oModel.getProperty("/tour/steps"));
+	check(st.branches[0].goTo === "step-5" && all[4].id === "step-5", `Go to a step without an id gives that step an id (${JSON.stringify(st.branches)}, ${all[4].id})`);
+	await page.click("#gmBranchAdd");
+	await page.waitForTimeout(300);
+	st = await stepNow(0);
+	check(st.branches.length === 2 && (await page.locator("#gmBranchJson").isVisible()), "Add another sub flow switches to the JSON list");
+	const sBranchJson = JSON.stringify([st.branches[0], { when: { element: { controlType: "sap.m.Dialog" } }, play: "va01-template-not-a-guide", then: "end" }], null, 2);
+	await fill("#gmBranchJson-inner", sBranchJson);
+	await choose("gmNextStep", "Step 3: Customer");
+	st = await stepNow(0);
+	check(st.branches.length === 2 && st.next === "s3", `JSON sub flows and After this step are stored (${st.next})`);
+	check((await page.locator("#gmDiagram .gmDgBranch").count()) === 4, "Diagram shows the added sub flows");
+	await shot("9-sub-flows");
+	await page.evaluate(() => document.querySelector("#gmTabs").scrollIntoView());
+	await shot("10-diagram-edited");
+
+	await page.click("#gmFlowView [title='List']");
+	await page.waitForTimeout(300);
+	const lines = (await page.locator("#gmSteps .gmStepBranch, #gmSteps .gmStepCond, #gmSteps .gmStepNext").allInnerTexts()).join(" | ");
+	check(lines.includes("Only if step 2 is RUSH") && lines.includes("After this step: step 3"), `List view shows conditions and jumps too (${lines.slice(0, 160)})`);
+	await page.click("#gmFlowView [title='Diagram']");
+
+	await page.click("#gmPublish");
+	await page.waitForTimeout(1200);
+	const saved = db["rush-guide"];
+	check(saved.version === 2 && saved.steps[0].branches.length === 2 && saved.steps[3].showIf.not === true && saved.steps[4].showIf.step === "s2"
+		&& saved.steps[2].branches[0].then === "same", "Published guide keeps the plugin format for conditions and sub flows");
 
 	check(calls.includes("GET /tours") && calls.includes("POST /save") && calls.includes("POST /delete"), "Uses the same n8n API as the plugin");
 	check(errors.length === 0, `No page errors (${errors.join(" | ")})`);

@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SHARED = ["TourStore.js", "DraftStore.js", "TourTemplate.js", "Text.js", "editor/TourImport.js"];
+const SHARED = ["TourStore.js", "DraftStore.js", "TourTemplate.js", "Text.js", "editor/TourImport.js", "editor/ConditionForm.js", "editor/BranchForm.js"];
 const target = join(ROOT, "manager/webapp/lib");
 
 rmSync(target, { recursive: true, force: true });
