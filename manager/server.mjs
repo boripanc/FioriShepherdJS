@@ -109,8 +109,10 @@ const server = http.createServer(async (req, res) => {
 			throw new Error("not a file");
 		}
 		const vBody = await readFile(sFile);
-		// the UI5 runtime rarely changes; the app's own files and index.html always load fresh
-		const bLongCache = sFile.startsWith(join(ROOT, "resources") + sep);
+		// the UI5 runtime rarely changes; the app's own files and index.html always load fresh.
+		// sap-ui-custom.js is the exception inside resources/: the self-contained build puts the app itself in it,
+		// so caching it would keep showing the old app for a day after an upgrade.
+		const bLongCache = sFile.startsWith(join(ROOT, "resources") + sep) && !/sap-ui-custom[^\\/]*\.js$/.test(sFile);
 		send(res, 200, TYPES[extname(sFile).toLowerCase()] || "application/octet-stream", req.method === "HEAD" ? "" : vBody,
 			{ "Cache-Control": bLongCache ? "public, max-age=86400" : "no-cache" });
 	} catch (e) {
