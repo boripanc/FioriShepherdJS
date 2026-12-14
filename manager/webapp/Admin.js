@@ -57,15 +57,21 @@ sap.ui.define([
 	"./lib/Text",
 	"./lib/editor/TourImport",
 	"./GuideSource",
-	"./StepForm"
+	"./StepForm",
+	"./FlowDiagram",
+	"./lib/editor/ConditionForm",
+	"./lib/editor/BranchForm",
+	"sap/m/ScrollContainer"
 ], function (JSONModel, ResourceModel, SplitApp, Page, Title, Button, Label, Input, TextArea, CheckBox, Select, SearchField,
 	SegmentedButton, SegmentedButtonItem, List, ObjectListItem, ObjectAttribute, ObjectStatus, CustomListItem, HBox, VBox, MText,
 	Toolbar, ToolbarSpacer, OverflowToolbar, OverflowToolbarButton, IconTabBar, IconTabFilter, MessageStrip, MessageToast,
 	MessageBox, Dialog, Table, Column, ColumnListItem, RadioButtonGroup, RadioButton, FlexItemData, Item, Icon, HTML,
-	DragDropInfo, Device, TourStore, TourTemplate, Text, TourImport, GuideSource, StepForm) {
+	DragDropInfo, Device, TourStore, TourTemplate, Text, TourImport, GuideSource, StepForm, FlowDiagram, ConditionForm, BranchForm,
+	ScrollContainer) {
 	"use strict";
 
 	var SETTINGS_KEY = "fiori.shepherd.guide.admin.settings";
+	var VIEW_KEY = "fiori.guide.manager.flowView";
 	var POSITIONS = ["bottom", "top", "left", "right", "bottom-start", "bottom-end", "top-start", "top-end", "auto"];
 	var STATE = { published: "Success", changed: "Warning", draft: "Information", file: "None", "new": "Information" };
 
@@ -82,6 +88,14 @@ sap.ui.define([
 			return JSON.parse(window.localStorage.getItem(SETTINGS_KEY) || "{}") || {};
 		} catch (e) {
 			return {};
+		}
+	}
+
+	function readView() {
+		try {
+			return window.localStorage.getItem(VIEW_KEY) === "list" ? "list" : "diagram";
+		} catch (e) {
+			return "diagram";
 		}
 	}
 
@@ -135,6 +149,12 @@ sap.ui.define([
 			tourForm: {},
 			keys: [],
 			json: "",
+			flowView: readView(),
+			diagram: "",
+			condSteps: [],
+			otherSteps: [],
+			nextChoices: [],
+			subGuides: [],
 			positions: POSITIONS.map(function (s) {
 				return { key: s };
 			})
@@ -379,6 +399,7 @@ sap.ui.define([
 		var that = this;
 		this._oStepList = new List("gmSteps", {
 			mode: "SingleSelectMaster",
+			visible: "{= ${/flowView} === 'list' }",
 			noDataText: "{i18n>flow.empty}",
 			selectionChange: function (oEvent) {
 				var iIndex = oEvent.getParameter("listItem").getBindingContext().getProperty("index");
@@ -410,7 +431,13 @@ sap.ui.define([
 														new MText({ text: "{does}" }).addStyleClass("gmStepDoes")
 													]
 												}),
-												new MText({ text: "{target}", visible: "{= !!${target} }", maxLines: 1 }).addStyleClass("gmMuted gmMono")
+												new MText({ text: "{target}", visible: "{= !!${target} }", maxLines: 1 }).addStyleClass("gmMuted gmMono"),
+												new ObjectStatus({ text: "{condText}", visible: "{= !!${condText} }", icon: "sap-icon://filter",
+													state: "Warning" }).addStyleClass("gmStepCond"),
+												new ObjectStatus({ text: "{branchText}", visible: "{= !!${branchText} }", icon: "sap-icon://split",
+													state: "Indication05" }).addStyleClass("gmStepBranch"),
+												new ObjectStatus({ text: "{nextText}", visible: "{= !!${nextText} }", icon: "sap-icon://journey-change",
+													state: "Information" }).addStyleClass("gmStepNext")
 											]
 										})
 									]
@@ -439,11 +466,40 @@ sap.ui.define([
 				}
 			})]
 		});
+		this._oDiagram = new HTML("gmDiagramSvg", {
+			content: "{/diagram}",
+			preferDOM: false,
+			sanitizeContent: false
+		});
+		var oDiagram = new ScrollContainer("gmDiagram", {
+			horizontal: true,
+			vertical: false,
+			width: "100%",
+			visible: "{= ${/flowView} === 'diagram' }",
+			content: [
+				new MText({ text: "{i18n>flow.empty}", visible: "{= !${/stepsView}.length }" }).addStyleClass("sapUiSmallMargin gmMuted"),
+				this._oDiagram
+			]
+		});
+		// clicks on a step box or a sub flow box select the step (the SVG is replaced on each change)
+		oDiagram.addEventDelegate({ onclick: function (oEvent) {
+			var oHit = oEvent.target && oEvent.target.closest && oEvent.target.closest("[data-step]");
+			if (oHit) {
+				that._selectStep(Number(oHit.getAttribute("data-step")));
+			}
+		} });
 		var oSteps = new VBox({
-			layoutData: new FlexItemData({ growFactor: 1, baseSize: "0", minWidth: "18rem" }),
+			layoutData: new FlexItemData("gmFlowLeftLayout", { growFactor: this._oModel.getProperty("/flowView") === "diagram" ? 3 : 1,
+				baseSize: "0", minWidth: "18rem" }),
 			items: [
 				new OverflowToolbar({
 					content: [
+						new SegmentedButton("gmFlowView", { selectedKey: "{/flowView}", selectionChange: function () {
+							that._flowViewChanged();
+						}, items: [
+							new SegmentedButtonItem("gmFlowViewDiagram", { key: "diagram", icon: "sap-icon://org-chart", tooltip: "{i18n>flow.viewDiagram}" }),
+							new SegmentedButtonItem("gmFlowViewList", { key: "list", icon: "sap-icon://list", tooltip: "{i18n>flow.viewList}" })
+						] }),
 						new Button("gmAddStep", { text: "{i18n>flow.add}", icon: "sap-icon://add", press: function () {
 							that.addStep();
 						} }),
@@ -466,7 +522,8 @@ sap.ui.define([
 							} })
 					]
 				}),
-				this._oStepList
+				this._oStepList,
+				oDiagram
 			]
 		}).addStyleClass("gmFlowList");
 		return new HBox("gmFlow", {
@@ -540,12 +597,148 @@ sap.ui.define([
 						box(this.t("step.app"), new Input("gmStepApp", { value: "{/step/app}", change: fnChange,
 							valueState: "{= ${/step/appError} ? 'Error' : 'None' }", valueStateText: this.t("step.targetInvalid") }), "",
 							this.t("step.appHint")),
+						this._createConditionForm(fnChange),
+						this._createBranchForm(fnChange),
 						new MessageStrip("gmStepContinues", { text: "{/step/continues}", type: "Success", showIcon: true, customIcon: "sap-icon://process" })
 							.addStyleClass("sapUiSmallMarginTop")
 					]
 				}).addStyleClass("sapUiSmallMargin")
 			]
 		}).addStyleClass("gmStepForm");
+	};
+
+	/** "Show this step": the step's condition (showIf), same choices as the editor in the Launchpad. */
+	Admin.prototype._createConditionForm = function (fnChange) {
+		var that = this;
+		var sTargetKinds = "{= ['field', 'element', 'noElement', 'error', 'noError'].indexOf(${/step/condKind}) >= 0 }";
+		var sValueKinds = "{= ${/step/condKind} === 'step' || ${/step/condKind} === 'field' }";
+		return new VBox("gmCondForm", {
+			items: [
+				new Title({ text: "{i18n>cond.label}", level: "H5" }).addStyleClass("sapUiSmallMarginTop sapUiTinyMarginBottom"),
+				new Select("gmCondKind", { width: "100%", selectedKey: "{/step/condKind}", change: fnChange,
+					items: ConditionForm.KINDS.map(function (sKind) {
+						return new Item({ key: sKind, text: that.t("cond.kind." + sKind) });
+					}) }).addStyleClass("gmField"),
+				new Select("gmCondStep", { width: "100%", selectedKey: "{/step/condStep}", forceSelection: false, change: fnChange,
+					visible: "{= ${/step/condKind} === 'step' }",
+					items: { path: "/condSteps", template: new Item({ key: "{key}", text: "{text}" }), templateShareable: false } })
+					.addStyleClass("gmField"),
+				new MText({ text: "{i18n>cond.noEarlierStep}", visible: "{= ${/step/condKind} === 'step' && !${/condSteps}.length }" })
+					.addStyleClass("gmHint gmField"),
+				new VBox({
+					visible: sTargetKinds,
+					items: [
+						new Label({ text: "{= ${/step/condKind} === 'error' || ${/step/condKind} === 'noError' ? ${i18n>cond.errorTarget} : ${i18n>cond.target} }",
+							labelFor: "gmCondTarget", wrapping: true }),
+						new TextArea("gmCondTarget", { value: "{/step/condTargetText}", rows: 1, width: "100%", growing: true, change: fnChange,
+							valueState: "{= ${/step/condTargetError} ? 'Error' : 'None' }", valueStateText: this.t("step.targetInvalid") })
+							.addStyleClass("gmMono"),
+						new Button("gmCondSame", { text: "{i18n>cond.sameAsStep}", type: "Transparent", icon: "sap-icon://synchronize",
+							enabled: "{= !!${/step/target} }", press: function () {
+								that._oModel.setProperty("/step/condTargetText", that._oModel.getProperty("/step/target"));
+								fnChange();
+							} })
+					]
+				}).addStyleClass("gmField"),
+				new Select("gmCondNot", { width: "100%", visible: sValueKinds, selectedKey: "{= ${/step/condNot} ? 'not' : 'is' }",
+					change: function (oEvent) {
+						that._oModel.setProperty("/step/condNot", oEvent.getParameter("selectedItem").getKey() === "not");
+						fnChange();
+					}, items: [
+						new Item({ key: "is", text: this.t("cond.is") }),
+						new Item({ key: "not", text: this.t("cond.isNot") })
+					] }).addStyleClass("gmField"),
+				new Input("gmCondValue", { value: "{/step/condValue}", visible: sValueKinds, placeholder: this.t("cond.valuePlaceholder"),
+					change: fnChange }).addStyleClass("gmField"),
+				new Input("gmCondErrText", { value: "{/step/condErrText}", visible: "{= ${/step/condKind} === 'error' || ${/step/condKind} === 'noError' }",
+					placeholder: this.t("cond.errTextPlaceholder"), change: fnChange }).addStyleClass("gmField"),
+				new Input("gmCondRoute", { value: "{/step/condRoute}", visible: "{= ${/step/condKind} === 'route' }",
+					placeholder: this.t("cond.routePlaceholder"), change: fnChange }).addStyleClass("gmField gmMono"),
+				new Input("gmCondUsers", { value: "{/step/condUsers}", visible: "{= ${/step/condKind} === 'user' }",
+					placeholder: this.t("cond.usersPlaceholder"), change: fnChange }).addStyleClass("gmField"),
+				new TextArea("gmCondJson", { value: "{/step/condJson}", visible: "{= ${/step/condKind} === 'custom' }", rows: 5, width: "100%",
+					change: fnChange, valueState: "{= ${/step/condJsonError} ? 'Error' : 'None' }", valueStateText: this.t("cond.jsonError") })
+					.addStyleClass("gmField gmMono"),
+				new MText({ text: { path: "/step/condKind", formatter: function (sKind) {
+					return sKind && sKind !== "always" ? that.t("cond.hint." + sKind) : "";
+				} }, visible: "{= !!${/step/condKind} && ${/step/condKind} !== 'always' }" }).addStyleClass("gmHint gmField")
+			]
+		}).addStyleClass("gmSection");
+	};
+
+	/** "Sub flow" and "After this step" (branches, next), same choices as the editor in the Launchpad. */
+	Admin.prototype._createBranchForm = function (fnChange) {
+		var that = this;
+		var sOn = "${/step/brWhen} !== 'none' && ${/step/brWhen} !== 'custom'";
+		return new VBox("gmBranchForm", {
+			items: [
+				new Title({ text: "{i18n>branch.label}", level: "H5" }).addStyleClass("sapUiSmallMarginTop sapUiTinyMarginBottom"),
+				new Select("gmBranchWhen", { width: "100%", selectedKey: "{/step/brWhen}", change: fnChange,
+					items: BranchForm.WHENS.map(function (sWhen) {
+						return new Item({ key: sWhen, text: that.t("branch.when." + sWhen) });
+					}) }).addStyleClass("gmField"),
+				new VBox({
+					visible: "{= " + sOn + " }",
+					items: [
+						new Label({ text: "{= ${/step/brWhen} === 'error' ? ${i18n>cond.errorTarget} : ${i18n>cond.target} }", labelFor: "gmBranchTarget",
+							wrapping: true }),
+						new TextArea("gmBranchTarget", { value: "{/step/brTargetText}", rows: 1, width: "100%", growing: true, change: fnChange,
+							valueState: "{= ${/step/brTargetError} ? 'Error' : 'None' }", valueStateText: this.t("step.targetInvalid") })
+							.addStyleClass("gmMono"),
+						new Button("gmBranchSame", { text: "{i18n>cond.sameAsStep}", type: "Transparent", icon: "sap-icon://synchronize",
+							enabled: "{= !!${/step/target} }", press: function () {
+								that._oModel.setProperty("/step/brTargetText", that._oModel.getProperty("/step/target"));
+								fnChange();
+							} })
+					]
+				}).addStyleClass("gmField"),
+				new Select("gmBranchNot", { width: "100%", visible: "{= ${/step/brWhen} === 'value' }",
+					selectedKey: "{= ${/step/brNot} ? 'not' : 'is' }", change: function (oEvent) {
+						that._oModel.setProperty("/step/brNot", oEvent.getParameter("selectedItem").getKey() === "not");
+						fnChange();
+					}, items: [
+						new Item({ key: "is", text: this.t("cond.is") }),
+						new Item({ key: "not", text: this.t("cond.isNot") })
+					] }).addStyleClass("gmField"),
+				new Input("gmBranchValue", { value: "{/step/brValue}", visible: "{= ${/step/brWhen} === 'value' }",
+					placeholder: this.t("cond.valuePlaceholder"), change: fnChange }).addStyleClass("gmField"),
+				new Input("gmBranchErrText", { value: "{/step/brErrText}", visible: "{= ${/step/brWhen} === 'error' }",
+					placeholder: this.t("cond.errTextPlaceholder"), change: fnChange }).addStyleClass("gmField"),
+				new Select("gmBranchAction", { width: "100%", visible: "{= " + sOn + " }", selectedKey: "{/step/brAction}", change: fnChange,
+					items: [
+						new Item({ key: "play", text: this.t("branch.action.play") }),
+						new Item({ key: "goTo", text: this.t("branch.action.goTo") })
+					] }).addStyleClass("gmField"),
+				new Select("gmBranchPlay", { width: "100%", visible: "{= " + sOn + " && ${/step/brAction} === 'play' }", selectedKey: "{/step/brPlay}",
+					forceSelection: false, change: fnChange,
+					items: { path: "/subGuides", template: new Item({ key: "{key}", text: "{text}" }), templateShareable: false } })
+					.addStyleClass("gmField"),
+				new Select("gmBranchThen", { width: "100%", visible: "{= " + sOn + " && ${/step/brAction} === 'play' }", selectedKey: "{/step/brThen}",
+					change: fnChange, items: [
+						new Item({ key: "next", text: this.t("branch.then.next") }),
+						new Item({ key: "same", text: this.t("branch.then.same") }),
+						new Item({ key: "end", text: this.t("branch.then.end") })
+					] }).addStyleClass("gmField"),
+				new Select("gmBranchGoTo", { width: "100%", visible: "{= " + sOn + " && ${/step/brAction} === 'goTo' }", selectedKey: "{/step/brGoTo}",
+					forceSelection: false, change: fnChange,
+					items: { path: "/otherSteps", template: new Item({ key: "{key}", text: "{text}" }), templateShareable: false } })
+					.addStyleClass("gmField"),
+				new TextArea("gmBranchJson", { value: "{/step/brJson}", visible: "{= ${/step/brWhen} === 'custom' }", rows: 8, width: "100%",
+					change: fnChange, valueState: "{= ${/step/brJsonError} ? 'Error' : 'None' }", valueStateText: this.t("cond.jsonError") })
+					.addStyleClass("gmField gmMono"),
+				new MText({ text: { path: "/step/brWhen", formatter: function (sWhen) {
+					return sWhen && sWhen !== "none" ? that.t("branch.hint." + sWhen) : "";
+				} }, visible: "{= !!${/step/brWhen} && ${/step/brWhen} !== 'none' }" }).addStyleClass("gmHint gmField"),
+				new Button("gmBranchAdd", { text: "{= ${/step/brWhen} === 'none' ? ${i18n>branch.add} : ${i18n>branch.addAnother} }",
+					icon: "sap-icon://add", type: "Transparent", press: function () {
+						that.addSubFlow();
+					} }),
+				new Title({ text: "{i18n>next.label}", level: "H5" }).addStyleClass("sapUiSmallMarginTop sapUiTinyMarginBottom"),
+				new Select("gmNextStep", { width: "100%", selectedKey: "{/step/nextStep}", change: fnChange,
+					items: { path: "/nextChoices", template: new Item({ key: "{key}", text: "{text}" }), templateShareable: false } })
+					.addStyleClass("gmField")
+			]
+		}).addStyleClass("gmSection");
 	};
 
 	Admin.prototype._createSettingsForm = function () {
@@ -923,6 +1116,8 @@ sap.ui.define([
 
 	Admin.prototype._refreshSteps = function () {
 		var that = this;
+		var oDescribe = new FlowDiagram.Describer(this.t.bind(this), this._oModel.getProperty("/tour/steps") || []);
+		var fnTitle = this._guideTitle.bind(this);
 		var aSteps = this._oModel.getProperty("/tour/steps") || [];
 		var iSel = this._oModel.getProperty("/sel");
 		this._oModel.setProperty("/stepsView", aSteps.map(function (oStep, i) {
@@ -936,9 +1131,171 @@ sap.ui.define([
 				target: oStep.target ? that.t("flow.target", [StepForm.describeTarget(oStep.target)]) : that.t("flow.centered"),
 				appLabel: oStep.app ? that.t("flow.inApp", [typeof oStep.app === "string" ? oStep.app
 					: oStep.app.intent || JSON.stringify(oStep.app)]) : "",
+				condText: oStep.showIf ? that.t("dg.onlyIf", [oDescribe.condition(oStep.showIf)]) : "",
+				branchText: oDescribe.branchesLine(oStep, fnTitle),
+				nextText: oDescribe.nextLine(oStep),
 				selected: i === iSel
 			};
 		}));
+		this._renderDiagram();
+	};
+
+	/** Title of another guide by id (for sub flows). */
+	Admin.prototype._guideTitle = function (sId) {
+		var oRow = (this._aSourceRows || []).filter(function (o) {
+			return o.id === sId;
+		})[0];
+		return oRow ? GuideSource.titleOf(oRow.entry || {}) || sId : sId;
+	};
+
+	Admin.prototype._renderDiagram = function () {
+		var that = this;
+		if (this._oModel.getProperty("/flowView") !== "diagram") {
+			return;
+		}
+		var aSteps = this._oModel.getProperty("/tour/steps") || [];
+		var sSvg = aSteps.length ? FlowDiagram.render(aSteps, {
+			t: this.t.bind(this),
+			selected: this._oModel.getProperty("/sel"),
+			guideTitle: this._guideTitle.bind(this),
+			does: function (oStep) {
+				return that._doesText(oStep);
+			}
+		}) : "";
+		this._oModel.setProperty("/diagram", "<div class=\"gmDiagramBox\">" + sSvg + "</div>");
+	};
+
+	Admin.prototype._flowViewChanged = function () {
+		var sView = this._oModel.getProperty("/flowView");
+		try {
+			window.localStorage.setItem(VIEW_KEY, sView);
+		} catch (e) {
+			// the view is not remembered
+		}
+		// the diagram gets more room than the list next to the step form
+		var oLayout = sap.ui.getCore().byId("gmFlowLeftLayout");
+		if (oLayout) {
+			oLayout.setGrowFactor(sView === "diagram" ? 3 : 1);
+		}
+		this._renderDiagram();
+	};
+
+	/** Shows the flow as "diagram" or "list". */
+	Admin.prototype.setFlowView = function (sView) {
+		this._oModel.setProperty("/flowView", sView === "list" ? "list" : "diagram");
+		this._flowViewChanged();
+	};
+
+	/* ---------------------------------------------------------------------- */
+	/* Step references: conditions, sub flows, "After this step"               */
+	/* ---------------------------------------------------------------------- */
+
+	/** Steps as choices; keys are step ids ("step-N" for a step without one, it gets that id when chosen). */
+	Admin.prototype._stepChoices = function (iFrom, iTo, iSkip) {
+		var that = this;
+		var aSteps = this._oModel.getProperty("/tour/steps") || [];
+		var aOut = [];
+		aSteps.slice(iFrom, iTo).forEach(function (oStep, k) {
+			var i = iFrom + k;
+			if (i !== iSkip) {
+				aOut.push({ key: oStep.id !== undefined && oStep.id !== null && oStep.id !== "" ? String(oStep.id) : "step-" + (i + 1),
+					text: that.t("cond.stepItem", [i + 1, Text.resolve(oStep.title) || that.t("flow.newStep")]) });
+			}
+		});
+		return aOut;
+	};
+
+	/** A value the form has but the choices do not (e.g. a step number from JSON) stays visible. */
+	function withKey(aChoices, sKey, sText) {
+		if (sKey && !aChoices.some(function (o) {
+			return o.key === sKey;
+		})) {
+			aChoices.push({ key: sKey, text: sText });
+		}
+		return aChoices;
+	}
+
+	Admin.prototype._updateChoices = function () {
+		var that = this;
+		var iSel = this._oModel.getProperty("/sel");
+		var oForm = this._oModel.getProperty("/step");
+		if (iSel < 0 || !oForm) {
+			return;
+		}
+		var aSteps = this._oModel.getProperty("/tour/steps") || [];
+		var oDescribe = new FlowDiagram.Describer(this.t.bind(this), aSteps);
+		this._oModel.setProperty("/condSteps", withKey(this._stepChoices(0, iSel), oForm.condStep, oDescribe.stepName(oForm.condStep)));
+		this._oModel.setProperty("/otherSteps", withKey(this._stepChoices(0, aSteps.length, iSel), oForm.brGoTo, oDescribe.stepName(oForm.brGoTo)));
+		this._oModel.setProperty("/nextChoices", withKey([
+			{ key: "", text: this.t("next.default") },
+			{ key: "end", text: this.t("next.end") }
+		].concat(this._stepChoices(0, aSteps.length, iSel)), oForm.nextStep, oDescribe.stepName(oForm.nextStep)));
+		var sOwn = this._oModel.getProperty("/tour/id");
+		var mSeen = {};
+		var aGuides = (this._aSourceRows || []).filter(function (oRow) {
+			if (!oRow.id || oRow.id === sOwn || mSeen[oRow.id] || TourTemplate.isTemplate(oRow.entry || {})) {
+				return false;
+			}
+			mSeen[oRow.id] = true;
+			return true;
+		}).map(function (oRow) {
+			return { key: oRow.id, text: that._guideTitle(oRow.id) + "  (" + oRow.id + ")" };
+		}).sort(function (a, b) {
+			return a.text.localeCompare(b.text);
+		});
+		this._oModel.setProperty("/subGuides", withKey(aGuides, oForm.brPlay, this.t("branch.unknownGuide", [oForm.brPlay])));
+	};
+
+	/** A step chosen by its "step-N" key gets that id, so moving steps later doesn't change the reference. */
+	function fixStepRefs(aSteps, oStep) {
+		var aRefs = [];
+		if (oStep.showIf && !Array.isArray(oStep.showIf) && typeof oStep.showIf === "object" && oStep.showIf.step !== undefined) {
+			aRefs.push(oStep.showIf.step);
+		}
+		if (oStep.next !== undefined) {
+			aRefs.push(oStep.next);
+		}
+		FlowDiagram.branchesOf(oStep).forEach(function (oBranch) {
+			if (oBranch.goTo !== undefined) {
+				aRefs.push(oBranch.goTo);
+			}
+		});
+		aRefs.forEach(function (vRef) {
+			var m = /^step-(\d+)$/.exec(String(vRef));
+			if (!m) {
+				return;
+			}
+			var bTaken = aSteps.some(function (o) {
+				return o && String(o.id) === String(vRef);
+			});
+			var oRef = aSteps[Number(m[1]) - 1];
+			if (!bTaken && oRef && (oRef.id === undefined || oRef.id === null || oRef.id === "")) {
+				oRef.id = String(vRef);
+			}
+		});
+	}
+
+	/** Adds a sub flow to the selected step: the simple form for the first, JSON for more. */
+	Admin.prototype.addSubFlow = function () {
+		var iSel = this._oModel.getProperty("/sel");
+		var oForm = this._oModel.getProperty("/step");
+		if (iSel < 0 || !oForm) {
+			return;
+		}
+		if (oForm.brWhen === "none") {
+			this._oModel.setProperty("/step/brWhen", "click");
+			this._oModel.setProperty("/step/brAction", "play");
+			if (!oForm.brTargetText && oForm.target) {
+				this._oModel.setProperty("/step/brTargetText", oForm.target);
+			}
+		} else {
+			var oStep = (this._oModel.getProperty("/tour/steps") || [])[iSel] || {};
+			var aBranches = FlowDiagram.branchesOf(oStep).slice();
+			aBranches.push({ when: { click: oStep.target || "#element-id" }, play: "" });
+			this._oModel.setProperty("/step/brWhen", "custom");
+			this._oModel.setProperty("/step/brJson", JSON.stringify(aBranches, null, 2));
+		}
+		this._stepFormChanged();
 	};
 
 	Admin.prototype._selectStep = function (iIndex) {
@@ -952,6 +1309,7 @@ sap.ui.define([
 			oForm.continues = this._doesText(aSteps[iIndex]);
 			oForm.heading = this.t("step.heading", [iIndex + 1]);
 			this._oModel.setProperty("/step", oForm);
+			this._updateChoices();
 		}
 		this._refreshSteps();
 	};
@@ -975,8 +1333,29 @@ sap.ui.define([
 		} catch (e) {
 			bAppError = true;
 		}
+		// "Only when an earlier step's value ...": the step just before is the likely one
+		if (oForm.condKind === "step" && !oForm.condStep) {
+			var aEarlier = this._stepChoices(0, iSel);
+			if (aEarlier.length) {
+				this._oModel.setProperty("/step/condStep", aEarlier[aEarlier.length - 1].key);
+			}
+		}
+		if (oForm.brWhen !== "none" && oForm.brWhen !== "custom" && oForm.brAction === "goTo" && !oForm.brGoTo) {
+			var aOthers = this._stepChoices(0, aSteps.length, iSel);
+			if (aOthers.length) {
+				this._oModel.setProperty("/step/brGoTo", aOthers[Math.min(iSel, aOthers.length - 1)].key);
+			}
+		}
+		oForm = this._oModel.getProperty("/step");
 		aSteps[iSel] = StepForm.toStep(aSteps[iSel], oForm);
+		fixStepRefs(aSteps, aSteps[iSel]);
 		this._oModel.setProperty("/tour/steps", aSteps);
+		var oErrors = StepForm.targetErrors(oForm);
+		this._oModel.setProperty("/step/condTargetError", oErrors.cond);
+		this._oModel.setProperty("/step/brTargetError", oErrors.branch);
+		this._oModel.setProperty("/step/condJsonError", ConditionForm.jsonError(oForm));
+		this._oModel.setProperty("/step/brJsonError", BranchForm.jsonError(oForm));
+		this._updateChoices();
 		this._oModel.setProperty("/step/targetError", bTargetError);
 		this._oModel.setProperty("/step/appError", bAppError);
 		this._oModel.setProperty("/step/continues", this._doesText(aSteps[iSel]));

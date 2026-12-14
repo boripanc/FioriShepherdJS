@@ -334,6 +334,14 @@ What it does:
   element", ...) and the app it moves to. Reorder with the arrows or by dragging, add message steps, duplicate or delete
   steps, and change a step in the same form as the editor (who does it, value, then, click first, auto next, wait,
   skip, app). The element is shown as JSON; picking elements by clicking still needs the editor in the Launchpad;
+- **Diagram** (the default view of **Flow**, switch with the two buttons above the steps) draws the flow from *Start* to
+  *End*: every step is a box, a step condition is an amber *Only if ...* line with a dashed arrow around the step (it is
+  skipped when the condition does not hold), *After this step* jumps are blue arrows, and each sub flow is a box next to
+  its step (when it starts, and which guide it plays or which step it goes to, with an orange arrow). Click a box to
+  change that step. The list view shows the same as lines under each step;
+- in the step form, **Show this step**, **Sub flow** and **After this step** set step conditions, sub flows and jumps
+  with the same choices and format as the editor in the Launchpad (elements typed as JSON or a CSS selector, or
+  **Use this step's element**). **Add a sub flow** starts one; **Add another sub flow** switches to the JSON list for several;
 - **Settings**: title, app, start page, in-app route, start by itself, listed, dimming, template on/off;
 - **Template keys** (templates): label and example value of each `{{key}}`, and **New guide from this template**;
 - **JSON**: the whole guide, to read or change by hand;
@@ -589,8 +597,8 @@ everyone again.
   by commas), *Only when a field on the screen ...*, *Only when an element is (NOT) on the screen* (**Pick** the
   element, or use **This step's element**), *Only when Fiori shows an error* / *... there is no error* (any error, or
   **Pick** one field; optional part of the message), *Only on pages whose address matches ...*, *Only for these users*, or
-  a JSON condition. Steps with a condition get a branch icon in the step list. The guide manager keeps conditions
-  when it saves a step but doesn't show them yet.
+  a JSON condition. Steps with a condition get a branch icon in the step list. The guide manager shows conditions
+  and sub flows in its flow diagram and can set them too.
 
 ## Sub flows
 

@@ -31,3 +31,11 @@ html, body { height: 100%; margin: 0; }
 	text-align: center !important; line-height: 1.75rem !important; color: var(--sapButton_Emphasized_TextColor, #fff) !important;
 	white-space: nowrap !important;
 }
+/* flow diagram and the condition / sub flow sections */
+.gmDiagramBox { padding: 0.5rem 0.25rem 1rem; }
+.gmDiagramBox svg { display: block; max-width: 100%; height: auto; }
+.gmDgNode:hover rect { stroke: var(--sapButton_Emphasized_Background, #0070f2); }
+.gmDgBranch:hover rect { stroke-width: 2; }
+.gmSection { border-top: 1px solid var(--sapList_BorderColor, #e5e5e5); margin-top: 0.75rem; }
+.gmStepCond, .gmStepBranch, .gmStepNext { display: block; margin-top: 0.125rem; }
+.gmStepCond .sapMObjStatusText, .gmStepBranch .sapMObjStatusText, .gmStepNext .sapMObjStatusText { white-space: normal; font-size: 0.8125rem; }

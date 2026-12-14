@@ -3,10 +3,14 @@
  * the editor in the Launchpad: who does the step (the user or the guide), an optional value to
  * type, and what happens then (nothing, Enter, a click on the element).
  *
+ * The step's condition ("showIf"), sub flow ("branches") and "After this step" ("next") use the
+ * same form logic as the editor in the Launchpad (ConditionForm, BranchForm), so the guides stay
+ * the same format. Elements are typed as JSON or a CSS selector here (condTargetText, brTargetText).
+ *
  * toStep() starts from the original step, so fields the form does not show (classes,
  * canClickTarget, actionDelay, typeKeys, clickWait, ...) are kept as they are.
  */
-sap.ui.define(["./lib/Text"], function (Text) {
+sap.ui.define(["./lib/Text", "./lib/editor/ConditionForm", "./lib/editor/BranchForm"], function (Text, ConditionForm, BranchForm) {
 	"use strict";
 
 	// fields that are rebuilt from the form on every change
@@ -88,7 +92,15 @@ sap.ui.define(["./lib/Text"], function (Text) {
 	/** Form fields of a step. */
 	function fromStep(oStep) {
 		oStep = oStep || {};
-		return Object.assign({
+		var oCond = ConditionForm.fromCondition(oStep.showIf);
+		var oBranch = BranchForm.fromBranches(oStep.branches);
+		return Object.assign(oCond, oBranch, {
+			condTargetText: targetText(oCond.condTarget),
+			condTargetError: false,
+			brTargetText: targetText(oBranch.brTarget),
+			brTargetError: false,
+			nextStep: oStep.next === undefined || oStep.next === null ? "" : String(oStep.next)
+		}, {
 			title: Text.resolve(oStep.title),
 			text: Text.resolve(oStep.text),
 			target: targetText(oStep.target),
@@ -195,7 +207,61 @@ sap.ui.define(["./lib/Text"], function (Text) {
 		} else {
 			delete oStep.skipIfMissing;
 		}
+		if (oForm.condKind !== undefined) {
+			flowToStep(oStep, oOriginal || {}, oForm);
+		}
 		return oStep;
+	}
+
+	/** Condition, sub flow and "After this step" of the form into the step. */
+	function flowToStep(oStep, oOriginal, oForm) {
+		var oOldCond = ConditionForm.fromCondition(oOriginal.showIf);
+		var oOldBranch = BranchForm.fromBranches(oOriginal.branches);
+		var oCond = Object.assign({}, oForm);
+		try {
+			oCond.condTarget = parseTarget(oForm.condTargetText) || null;
+		} catch (e) {
+			oCond.condTarget = oOldCond.condTarget; // keep the old element
+		}
+		try {
+			oCond.brTarget = parseTarget(oForm.brTargetText) || null;
+		} catch (e) {
+			oCond.brTarget = oOldBranch.brTarget;
+		}
+		var vShowIf = ConditionForm.toCondition(oCond, oOriginal.showIf);
+		if (vShowIf === undefined) {
+			delete oStep.showIf;
+		} else {
+			oStep.showIf = vShowIf;
+		}
+		var aBranches = BranchForm.toBranches(oCond, oOriginal.branches);
+		if (aBranches === undefined) {
+			delete oStep.branches;
+		} else {
+			oStep.branches = aBranches;
+		}
+		var sNext = str(oForm.nextStep).trim();
+		if (sNext) {
+			oStep.next = /^\d+$/.test(sNext) && typeof oOriginal.next === "number" ? Number(sNext) : sNext;
+		} else {
+			delete oStep.next;
+		}
+	}
+
+	/** Whether the condition / sub flow element text is broken JSON. */
+	function targetErrors(oForm) {
+		var o = { cond: false, branch: false };
+		try {
+			parseTarget(oForm.condTargetText);
+		} catch (e) {
+			o.cond = true;
+		}
+		try {
+			parseTarget(oForm.brTargetText);
+		} catch (e) {
+			o.branch = true;
+		}
+		return o;
 	}
 
 	/**
@@ -260,6 +326,8 @@ sap.ui.define(["./lib/Text"], function (Text) {
 		describeTarget: describeTarget,
 		setText: setText,
 		parseTarget: parseTarget,
+		targetText: targetText,
+		targetErrors: targetErrors,
 		parseApp: parseApp,
 		appText: appText
 	};
